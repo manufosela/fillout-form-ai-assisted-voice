@@ -1,22 +1,13 @@
 import { LitElement, html, css } from 'lit';
+import { FormAnalyzer } from './core/FormAnalyzer.js';
 
 /**
  * @typedef {'idle' | 'listening' | 'processing' | 'error'} ComponentState
  */
 
 /**
- * @typedef {Object} FormField
- * @property {string} name
- * @property {string} type
- * @property {string} [description]
- * @property {boolean} required
- * @property {string} currentValue
- * @property {Array<{value: string, label: string}>} [options]
- */
-
-/**
- * @typedef {Object} FormSchema
- * @property {FormField[]} fields
+ * @typedef {import('./core/FormAnalyzer.js').FormSchema} FormSchema
+ * @typedef {import('./core/FormAnalyzer.js').FormField} FormField
  */
 
 /**
@@ -31,15 +22,16 @@ import { LitElement, html, css } from 'lit';
  *
  * @element fillout-form-ai-assisted
  *
- * @fires fillout-voice-start - Cuando inicia la grabación de voz
- * @fires fillout-voice-end - Cuando termina la grabación de voz
+ * @fires fillout-ready - Cuando el componente ha analizado el formulario
+ * @fires fillout-voice-start - Cuando inicia la grabacion de voz
+ * @fires fillout-voice-end - Cuando termina la grabacion de voz
  * @fires fillout-ai-response - Cuando se recibe respuesta de la IA
  * @fires fillout-field-updated - Cuando se actualiza un campo
  * @fires fillout-form-filled - Cuando se completan todos los campos
  * @fires fillout-error - Cuando ocurre un error
  *
  * @csspart container - Contenedor principal
- * @csspart mic-button - Botón del micrófono
+ * @csspart mic-button - Boton del microfono
  * @csspart status-text - Texto de estado
  */
 export class FilloutFormAiAssisted extends LitElement {
@@ -89,6 +81,70 @@ export class FilloutFormAiAssisted extends LitElement {
     this._state = 'idle';
     /** @type {string} */
     this._statusMessage = '';
+    /** @type {FormAnalyzer|null} */
+    this._formAnalyzer = null;
+    /** @type {FormSchema|null} */
+    this._formSchema = null;
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    // Esperar al siguiente frame para que el slot este disponible
+    requestAnimationFrame(() => {
+      this._initFormAnalyzer();
+    });
+  }
+
+  /**
+   * Inicializa el analizador de formularios
+   * @private
+   */
+  _initFormAnalyzer() {
+    this._formAnalyzer = new FormAnalyzer(this);
+    const form = this._formAnalyzer.detectForm();
+
+    if (form) {
+      this._formSchema = this._formAnalyzer.getSchema();
+      this._dispatchEvent('fillout-ready', {
+        schema: this._formSchema,
+        fieldCount: this._formSchema?.fields.length || 0,
+      });
+    } else {
+      this._dispatchEvent('fillout-error', {
+        type: 'no-form',
+        message: this.lang.startsWith('en')
+          ? 'No form found inside the component'
+          : 'No se encontro ningun formulario dentro del componente',
+      });
+    }
+  }
+
+  /**
+   * Obtiene el schema actual del formulario
+   * @returns {FormSchema|null}
+   */
+  getFormSchema() {
+    if (this._formAnalyzer && this._formSchema) {
+      return this._formAnalyzer.refreshValues(this._formSchema);
+    }
+    return this._formSchema;
+  }
+
+  /**
+   * Obtiene el formulario detectado
+   * @returns {HTMLFormElement|null}
+   */
+  getForm() {
+    return this._formAnalyzer?.form || null;
+  }
+
+  /**
+   * Obtiene un campo por su nombre
+   * @param {string} name
+   * @returns {HTMLElement|null}
+   */
+  getField(name) {
+    return this._formAnalyzer?.getFieldByName(name) || null;
   }
 
   render() {
@@ -114,7 +170,7 @@ export class FilloutFormAiAssisted extends LitElement {
   }
 
   /**
-   * Renderiza el icono del micrófono por defecto
+   * Renderiza el icono del microfono por defecto
    * @returns {import('lit').TemplateResult}
    */
   _renderDefaultMicIcon() {
@@ -145,14 +201,14 @@ export class FilloutFormAiAssisted extends LitElement {
   }
 
   /**
-   * Obtiene la etiqueta del botón según el estado
+   * Obtiene la etiqueta del boton segun el estado
    * @returns {string}
    */
   _getButtonLabel() {
     /** @type {Record<ComponentState, Record<string, string>>} */
     const labels = {
-      idle: { es: 'Iniciar grabación', en: 'Start recording' },
-      listening: { es: 'Detener grabación', en: 'Stop recording' },
+      idle: { es: 'Iniciar grabacion', en: 'Start recording' },
+      listening: { es: 'Detener grabacion', en: 'Stop recording' },
       processing: { es: 'Procesando...', en: 'Processing...' },
       error: { es: 'Error - Reintentar', en: 'Error - Retry' },
     };
@@ -162,7 +218,7 @@ export class FilloutFormAiAssisted extends LitElement {
   }
 
   /**
-   * Alterna el estado de grabación
+   * Alterna el estado de grabacion
    */
   _toggleListening() {
     if (this._state === 'idle' || this._state === 'error') {
@@ -173,7 +229,7 @@ export class FilloutFormAiAssisted extends LitElement {
   }
 
   /**
-   * Inicia la grabación de voz
+   * Inicia la grabacion de voz
    */
   _startListening() {
     this._state = 'listening';
@@ -182,7 +238,7 @@ export class FilloutFormAiAssisted extends LitElement {
   }
 
   /**
-   * Detiene la grabación de voz
+   * Detiene la grabacion de voz
    */
   _stopListening() {
     this._state = 'processing';

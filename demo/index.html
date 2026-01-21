@@ -11,7 +11,7 @@
 
     body {
       font-family: system-ui, -apple-system, sans-serif;
-      max-width: 600px;
+      max-width: 900px;
       margin: 0 auto;
       padding: 2rem;
       background: #f5f5f5;
@@ -19,19 +19,49 @@
 
     h1 {
       color: #333;
-      margin-bottom: 1rem;
+      margin-bottom: 0.5rem;
     }
 
-    p {
+    .description {
       color: #666;
       margin-bottom: 2rem;
     }
 
-    form {
+    .layout {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 2rem;
+    }
+
+    @media (max-width: 768px) {
+      .layout {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .panel {
       background: white;
       padding: 1.5rem;
       border-radius: 8px;
       box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+
+    .panel h2 {
+      margin-top: 0;
+      margin-bottom: 1rem;
+      font-size: 1.1rem;
+      color: #333;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .panel h2 .badge {
+      background: #e3f2fd;
+      color: #1976d2;
+      font-size: 0.75rem;
+      padding: 0.25rem 0.5rem;
+      border-radius: 4px;
     }
 
     .form-group {
@@ -74,7 +104,49 @@
       background: #1976d2;
     }
 
-    /* Estilos personalizados del componente */
+    /* Schema panel */
+    .schema-container {
+      background: #f8f9fa;
+      border-radius: 4px;
+      padding: 1rem;
+      font-family: monospace;
+      font-size: 0.85rem;
+      max-height: 400px;
+      overflow-y: auto;
+    }
+
+    .schema-container pre {
+      margin: 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.5rem 1rem;
+      border-radius: 4px;
+      font-size: 0.875rem;
+      margin-bottom: 1rem;
+    }
+
+    .status-badge.ready {
+      background: #e8f5e9;
+      color: #2e7d32;
+    }
+
+    .status-badge.error {
+      background: #ffebee;
+      color: #c62828;
+    }
+
+    .status-badge.loading {
+      background: #fff3e0;
+      color: #ef6c00;
+    }
+
+    /* Estilos del componente */
     fillout-form-ai-assisted::part(container) {
       position: relative;
     }
@@ -127,96 +199,145 @@
   </style>
 </head>
 <body>
-  <h1>Formulario con Asistencia de Voz</h1>
-  <p>Haz clic en el boton del microfono y di tus datos. Por ejemplo: "Me llamo Juan Garcia y mi correo es juan@ejemplo.com"</p>
+  <h1>fillout-form-ai-assisted-voice</h1>
+  <p class="description">Web Component para rellenar formularios mediante asistencia de voz. Haz clic en el boton del microfono y di tus datos.</p>
 
-  <fillout-form-ai-assisted
-    endpoint="http://localhost:3000/api/ai"
-    lang="es"
-    voice-enabled>
+  <div class="layout">
+    <div class="panel">
+      <h2>Formulario de Contacto</h2>
 
-    <form id="contacto">
-      <div class="form-group">
-        <label for="nombre">Nombre completo *</label>
-        <input
-          type="text"
-          id="nombre"
-          name="nombre"
-          data-description="Nombre completo del usuario"
-          required>
+      <fillout-form-ai-assisted
+        endpoint="http://localhost:3000/api/ai"
+        lang="es"
+        voice-enabled>
+
+        <form id="contacto">
+          <div class="form-group">
+            <label for="nombre">Nombre completo *</label>
+            <input
+              type="text"
+              id="nombre"
+              name="nombre"
+              data-description="Nombre completo del usuario"
+              required>
+          </div>
+
+          <div class="form-group">
+            <label for="email">Correo electronico *</label>
+            <input
+              type="email"
+              id="email"
+              name="email"
+              data-description="Correo electronico de contacto"
+              required>
+          </div>
+
+          <div class="form-group">
+            <label for="telefono">Telefono</label>
+            <input
+              type="tel"
+              id="telefono"
+              name="telefono"
+              data-description="Numero de telefono con prefijo de pais">
+          </div>
+
+          <div class="form-group">
+            <label for="pais">Pais</label>
+            <select
+              id="pais"
+              name="pais"
+              data-description="Pais de residencia">
+              <option value="">Selecciona un pais</option>
+              <option value="ES">Espana</option>
+              <option value="MX">Mexico</option>
+              <option value="AR">Argentina</option>
+              <option value="CO">Colombia</option>
+              <option value="CL">Chile</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="mensaje">Mensaje</label>
+            <textarea
+              id="mensaje"
+              name="mensaje"
+              rows="3"
+              data-description="Mensaje o comentario adicional"></textarea>
+          </div>
+
+          <button type="submit">Enviar</button>
+        </form>
+
+      </fillout-form-ai-assisted>
+    </div>
+
+    <div class="panel">
+      <h2>
+        Form Schema
+        <span class="badge" id="field-count">0 campos</span>
+      </h2>
+
+      <div id="status" class="status-badge loading">
+        Analizando formulario...
       </div>
 
-      <div class="form-group">
-        <label for="email">Correo electronico *</label>
-        <input
-          type="email"
-          id="email"
-          name="email"
-          data-description="Correo electronico de contacto"
-          required>
+      <div class="schema-container">
+        <pre id="schema-output">Esperando...</pre>
       </div>
-
-      <div class="form-group">
-        <label for="telefono">Telefono</label>
-        <input
-          type="tel"
-          id="telefono"
-          name="telefono"
-          data-description="Numero de telefono con prefijo de pais">
-      </div>
-
-      <div class="form-group">
-        <label for="pais">Pais</label>
-        <select
-          id="pais"
-          name="pais"
-          data-description="Pais de residencia">
-          <option value="">Selecciona un pais</option>
-          <option value="ES">Espana</option>
-          <option value="MX">Mexico</option>
-          <option value="AR">Argentina</option>
-          <option value="CO">Colombia</option>
-          <option value="CL">Chile</option>
-        </select>
-      </div>
-
-      <div class="form-group">
-        <label for="mensaje">Mensaje</label>
-        <textarea
-          id="mensaje"
-          name="mensaje"
-          rows="4"
-          data-description="Mensaje o comentario adicional"></textarea>
-      </div>
-
-      <button type="submit">Enviar</button>
-    </form>
-
-  </fillout-form-ai-assisted>
+    </div>
+  </div>
 
   <script type="module" src="../src/FilloutFormAiAssisted.js"></script>
   <script>
-    document.querySelector('fillout-form-ai-assisted').addEventListener('fillout-voice-start', () => {
+    const component = document.querySelector('fillout-form-ai-assisted');
+    const statusEl = document.getElementById('status');
+    const schemaOutput = document.getElementById('schema-output');
+    const fieldCount = document.getElementById('field-count');
+
+    component.addEventListener('fillout-ready', (e) => {
+      statusEl.className = 'status-badge ready';
+      statusEl.textContent = 'Formulario analizado correctamente';
+      fieldCount.textContent = e.detail.fieldCount + ' campos';
+      schemaOutput.textContent = JSON.stringify(e.detail.schema, null, 2);
+      console.log('fillout-ready:', e.detail);
+    });
+
+    component.addEventListener('fillout-error', (e) => {
+      statusEl.className = 'status-badge error';
+      statusEl.textContent = 'Error: ' + e.detail.message;
+      schemaOutput.textContent = JSON.stringify(e.detail, null, 2);
+      console.error('fillout-error:', e.detail);
+    });
+
+    component.addEventListener('fillout-voice-start', () => {
       console.log('Grabacion iniciada');
     });
 
-    document.querySelector('fillout-form-ai-assisted').addEventListener('fillout-voice-end', (e) => {
+    component.addEventListener('fillout-voice-end', (e) => {
       console.log('Grabacion finalizada:', e.detail);
     });
 
-    document.querySelector('fillout-form-ai-assisted').addEventListener('fillout-field-updated', (e) => {
+    component.addEventListener('fillout-field-updated', (e) => {
       console.log('Campo actualizado:', e.detail);
-    });
-
-    document.querySelector('fillout-form-ai-assisted').addEventListener('fillout-error', (e) => {
-      console.error('Error:', e.detail);
+      // Actualizar schema con valores actuales
+      const schema = component.getFormSchema();
+      schemaOutput.textContent = JSON.stringify(schema, null, 2);
     });
 
     document.getElementById('contacto').addEventListener('submit', (e) => {
       e.preventDefault();
       const formData = new FormData(e.target);
-      console.log('Formulario enviado:', Object.fromEntries(formData));
-      alert('Formulario enviado (ver consola)');
+      const data = Object.fromEntries(formData);
+      console.log('Formulario enviado:', data);
+      alert('Formulario enviado!\n\n' + JSON.stringify(data, null, 2));
+    });
+
+    // Actualizar schema cuando cambien los valores del formulario
+    document.getElementById('contacto').addEventListener('input', () => {
+      const schema = component.getFormSchema();
+      if (schema) {
+        schemaOutput.textContent = JSON.stringify(schema, null, 2);
+      }
     });
   </script>
 </body>

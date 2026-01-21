@@ -1,71 +1,200 @@
-import { expect, fixture, html } from '@open-wc/testing';
+import { expect, fixture, html, aTimeout } from '@open-wc/testing';
 import '../src/FilloutFormAiAssisted.js';
 
 describe('FilloutFormAiAssisted', () => {
-  it('should render with default properties', async () => {
-    const el = await fixture(html`
-      <fillout-form-ai-assisted></fillout-form-ai-assisted>
-    `);
+  describe('basic properties', () => {
+    it('should render with default properties', async () => {
+      const el = await fixture(html`
+        <fillout-form-ai-assisted></fillout-form-ai-assisted>
+      `);
 
-    expect(el).to.exist;
-    expect(el.lang).to.equal('es');
-    expect(el.voiceEnabled).to.be.true;
-  });
-
-  it('should accept custom endpoint', async () => {
-    const el = await fixture(html`
-      <fillout-form-ai-assisted endpoint="https://api.example.com/ai"></fillout-form-ai-assisted>
-    `);
-
-    expect(el.endpoint).to.equal('https://api.example.com/ai');
-  });
-
-  it('should accept custom lang', async () => {
-    const el = await fixture(html`
-      <fillout-form-ai-assisted lang="en"></fillout-form-ai-assisted>
-    `);
-
-    expect(el.lang).to.equal('en');
-  });
-
-  it('should render mic button', async () => {
-    const el = await fixture(html`
-      <fillout-form-ai-assisted></fillout-form-ai-assisted>
-    `);
-
-    const button = el.shadowRoot?.querySelector('.mic-button');
-    expect(button).to.exist;
-  });
-
-  it('should slot form content', async () => {
-    const el = await fixture(html`
-      <fillout-form-ai-assisted>
-        <form>
-          <input type="text" name="test" />
-        </form>
-      </fillout-form-ai-assisted>
-    `);
-
-    const form = el.querySelector('form');
-    expect(form).to.exist;
-
-    const input = el.querySelector('input[name="test"]');
-    expect(input).to.exist;
-  });
-
-  it('should dispatch fillout-voice-start event on button click', async () => {
-    const el = await fixture(html`
-      <fillout-form-ai-assisted></fillout-form-ai-assisted>
-    `);
-
-    let eventFired = false;
-    el.addEventListener('fillout-voice-start', () => {
-      eventFired = true;
+      expect(el).to.exist;
+      expect(el.lang).to.equal('es');
+      expect(el.voiceEnabled).to.be.true;
     });
 
-    const button = el.shadowRoot?.querySelector('.mic-button');
-    button.click();
+    it('should accept custom endpoint', async () => {
+      const el = await fixture(html`
+        <fillout-form-ai-assisted endpoint="https://api.example.com/ai"></fillout-form-ai-assisted>
+      `);
 
-    expect(eventFired).to.be.true;
+      expect(el.endpoint).to.equal('https://api.example.com/ai');
+    });
+
+    it('should accept custom lang', async () => {
+      const el = await fixture(html`
+        <fillout-form-ai-assisted lang="en"></fillout-form-ai-assisted>
+      `);
+
+      expect(el.lang).to.equal('en');
+    });
+
+    it('should render mic button', async () => {
+      const el = await fixture(html`
+        <fillout-form-ai-assisted></fillout-form-ai-assisted>
+      `);
+
+      const button = el.shadowRoot?.querySelector('.mic-button');
+      expect(button).to.exist;
+    });
+
+    it('should slot form content', async () => {
+      const el = await fixture(html`
+        <fillout-form-ai-assisted>
+          <form>
+            <input type="text" name="test" />
+          </form>
+        </fillout-form-ai-assisted>
+      `);
+
+      const form = el.querySelector('form');
+      expect(form).to.exist;
+
+      const input = el.querySelector('input[name="test"]');
+      expect(input).to.exist;
+    });
+  });
+
+  describe('voice events', () => {
+    it('should dispatch fillout-voice-start event on button click', async () => {
+      const el = await fixture(html`
+        <fillout-form-ai-assisted></fillout-form-ai-assisted>
+      `);
+
+      let eventFired = false;
+      el.addEventListener('fillout-voice-start', () => {
+        eventFired = true;
+      });
+
+      const button = el.shadowRoot?.querySelector('.mic-button');
+      button.click();
+
+      expect(eventFired).to.be.true;
+    });
+  });
+
+  describe('form analysis', () => {
+    it('should dispatch fillout-ready event with schema when form is detected', async () => {
+      const readyPromise = new Promise((resolve) => {
+        document.addEventListener('fillout-ready', (e) => resolve(e), { once: true });
+      });
+
+      await fixture(html`
+        <fillout-form-ai-assisted>
+          <form>
+            <input type="text" name="nombre" data-description="Nombre completo" required />
+            <input type="email" name="email" data-description="Correo electronico" />
+          </form>
+        </fillout-form-ai-assisted>
+      `);
+
+      const readyEvent = await readyPromise;
+
+      expect(readyEvent).to.not.be.null;
+      expect(readyEvent.detail.fieldCount).to.equal(2);
+      expect(readyEvent.detail.schema.fields).to.have.length(2);
+    });
+
+    it('should dispatch fillout-error when no form is found', async () => {
+      const errorPromise = new Promise((resolve) => {
+        document.addEventListener('fillout-error', (e) => resolve(e), { once: true });
+      });
+
+      await fixture(html`
+        <fillout-form-ai-assisted>
+          <div>No form here</div>
+        </fillout-form-ai-assisted>
+      `);
+
+      const errorEvent = await errorPromise;
+
+      expect(errorEvent).to.not.be.null;
+      expect(errorEvent.detail.type).to.equal('no-form');
+    });
+
+    it('should provide getFormSchema method', async () => {
+      const readyPromise = new Promise((resolve) => {
+        document.addEventListener('fillout-ready', () => resolve(), { once: true });
+      });
+
+      const el = await fixture(html`
+        <fillout-form-ai-assisted>
+          <form>
+            <input type="text" name="nombre" value="Juan" />
+          </form>
+        </fillout-form-ai-assisted>
+      `);
+
+      await readyPromise;
+
+      const schema = el.getFormSchema();
+      expect(schema).to.not.be.null;
+      expect(schema.fields[0].currentValue).to.equal('Juan');
+    });
+
+    it('should provide getForm method', async () => {
+      const readyPromise = new Promise((resolve) => {
+        document.addEventListener('fillout-ready', () => resolve(), { once: true });
+      });
+
+      const el = await fixture(html`
+        <fillout-form-ai-assisted>
+          <form id="test-form">
+            <input type="text" name="nombre" />
+          </form>
+        </fillout-form-ai-assisted>
+      `);
+
+      await readyPromise;
+
+      const form = el.getForm();
+      expect(form).to.be.instanceOf(HTMLFormElement);
+      expect(form.id).to.equal('test-form');
+    });
+
+    it('should provide getField method', async () => {
+      const readyPromise = new Promise((resolve) => {
+        document.addEventListener('fillout-ready', () => resolve(), { once: true });
+      });
+
+      const el = await fixture(html`
+        <fillout-form-ai-assisted>
+          <form>
+            <input type="text" name="nombre" />
+            <input type="email" name="email" />
+          </form>
+        </fillout-form-ai-assisted>
+      `);
+
+      await readyPromise;
+
+      const field = el.getField('email');
+      expect(field).to.be.instanceOf(HTMLInputElement);
+      expect(field.type).to.equal('email');
+    });
+
+    it('should extract select options in schema', async () => {
+      const readyPromise = new Promise((resolve) => {
+        document.addEventListener('fillout-ready', () => resolve(), { once: true });
+      });
+
+      const el = await fixture(html`
+        <fillout-form-ai-assisted>
+          <form>
+            <select name="pais" data-description="Pais">
+              <option value="">Selecciona</option>
+              <option value="ES">Espana</option>
+              <option value="MX">Mexico</option>
+            </select>
+          </form>
+        </fillout-form-ai-assisted>
+      `);
+
+      await readyPromise;
+
+      const schema = el.getFormSchema();
+      expect(schema.fields[0].options).to.have.length(2);
+      expect(schema.fields[0].options[0].value).to.equal('ES');
+    });
   });
 });
