@@ -1,5 +1,6 @@
 import { LitElement, html, css } from 'lit';
 import { FormAnalyzer } from './core/FormAnalyzer.js';
+import { ValidateForm } from '@manufosela/automatic-form-validation';
 
 /**
  * @typedef {'idle' | 'listening' | 'processing' | 'error'} ComponentState
@@ -18,6 +19,14 @@ import { FormAnalyzer } from './core/FormAnalyzer.js';
  */
 
 /**
+ * @typedef {Object} ValidationOptions
+ * @property {string} [warningColor] - Color de los mensajes de advertencia
+ * @property {Object} [texts] - Textos personalizados para mensajes
+ * @property {string} [texts.requiredField] - Mensaje para campo requerido
+ * @property {string} [texts.wrongValue] - Mensaje para valor incorrecto
+ */
+
+/**
  * Web Component para rellenar formularios mediante asistencia de voz e IA
  *
  * @element fillout-form-ai-assisted
@@ -29,6 +38,7 @@ import { FormAnalyzer } from './core/FormAnalyzer.js';
  * @fires fillout-field-updated - Cuando se actualiza un campo
  * @fires fillout-form-filled - Cuando se completan todos los campos
  * @fires fillout-error - Cuando ocurre un error
+ * @fires fillout-validation-error - Cuando hay errores de validacion
  *
  * @csspart container - Contenedor principal
  * @csspart mic-button - Boton del microfono
@@ -85,6 +95,8 @@ export class FilloutFormAiAssisted extends LitElement {
     this._formAnalyzer = null;
     /** @type {FormSchema|null} */
     this._formSchema = null;
+    /** @type {ValidateForm|null} */
+    this._validator = null;
   }
 
   connectedCallback() {
@@ -96,7 +108,7 @@ export class FilloutFormAiAssisted extends LitElement {
   }
 
   /**
-   * Inicializa el analizador de formularios
+   * Inicializa el analizador de formularios y el validador
    * @private
    */
   _initFormAnalyzer() {
@@ -105,9 +117,16 @@ export class FilloutFormAiAssisted extends LitElement {
 
     if (form) {
       this._formSchema = this._formAnalyzer.getSchema();
+
+      // Inicializar validador si el formulario tiene data-validate="true"
+      if (this._formSchema?.hasValidation) {
+        this._initValidator();
+      }
+
       this._dispatchEvent('fillout-ready', {
         schema: this._formSchema,
         fieldCount: this._formSchema?.fields.length || 0,
+        hasValidation: this._formSchema?.hasValidation || false,
       });
     } else {
       this._dispatchEvent('fillout-error', {
@@ -117,6 +136,99 @@ export class FilloutFormAiAssisted extends LitElement {
           : 'No se encontro ningun formulario dentro del componente',
       });
     }
+  }
+
+  /**
+   * Inicializa el validador de formularios
+   * @param {ValidationOptions} [options] - Opciones de configuracion
+   * @private
+   */
+  _initValidator(options = {}) {
+    const defaultTexts = this.lang.startsWith('en')
+      ? { requiredField: 'required field', wrongValue: 'invalid value' }
+      : { requiredField: 'campo requerido', wrongValue: 'valor incorrecto' };
+
+    this._validator = new ValidateForm(
+      (e) => this._onFormSubmit(e),
+      {
+        scope: this,
+        texts: { ...defaultTexts, ...options.texts },
+        warningColor: options.warningColor || '#e53935',
+      }
+    );
+  }
+
+  /**
+   * Callback cuando el formulario se envia correctamente (pasa validacion)
+   * @param {Event} e
+   * @private
+   */
+  _onFormSubmit(e) {
+    e.preventDefault();
+    const form = this.getForm();
+    if (form) {
+      const formData = new FormData(form);
+      const data = Object.fromEntries(formData);
+      this._dispatchEvent('fillout-form-submit', { data });
+    }
+  }
+
+  /**
+   * Activa la validacion del formulario manualmente
+   * Util si el formulario se modifica dinamicamente
+   */
+  activateValidation() {
+    if (this._validator) {
+      this._validator.activateValidation();
+    } else if (this._formSchema?.hasValidation) {
+      this._initValidator();
+    }
+  }
+
+  /**
+   * Valida un valor contra un tipo de validacion
+   * @param {string} value - Valor a validar
+   * @param {string} type - Tipo de validacion (email, tel, nif, etc.)
+   * @param {HTMLElement} [element] - Elemento opcional para contexto
+   * @returns {boolean}
+   */
+  validate(value, type, element) {
+    if (!this._validator) {
+      return true;
+    }
+    return this._validator.validate(value, type, element);
+  }
+
+  /**
+   * Valida todos los campos del formulario
+   * @returns {boolean} - true si todos los campos son validos
+   */
+  validateAll() {
+    if (!this._validator) {
+      return true;
+    }
+    const fieldsOk = this._validator.noEmptyFields();
+    const valuesOk = this._validator.validateFields();
+    return fieldsOk && valuesOk;
+  }
+
+  /**
+   * Agrega un validador personalizado
+   * @param {string} name - Nombre del validador
+   * @param {Function} fn - Funcion de validacion (value, element, validator) => boolean
+   */
+  addValidator(name, fn) {
+    if (this._validator) {
+      this._validator.addValidator(name, fn);
+    }
+  }
+
+  /**
+   * Obtiene el validador interno
+   * @returns {ValidateForm|null}
+   */
+  getValidator() {
+    return this._validator;
   }
 
   /**

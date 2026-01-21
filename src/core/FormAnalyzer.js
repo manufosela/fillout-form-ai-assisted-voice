@@ -5,18 +5,27 @@
  */
 
 /**
+ * @typedef {Object} ValidationInfo
+ * @property {boolean} required - Si el campo es obligatorio (data-required)
+ * @property {string} [validateType] - Tipo de validacion (data-tovalidate: email, tel, nif, etc.)
+ * @property {string} [info] - Informacion adicional (data-info)
+ */
+
+/**
  * @typedef {Object} FormField
  * @property {string} name - Nombre del campo (atributo name)
  * @property {string} type - Tipo del campo (text, email, tel, select, textarea, etc.)
  * @property {string} description - Descripcion del campo (data-description)
- * @property {boolean} required - Si el campo es obligatorio
+ * @property {boolean} required - Si el campo es obligatorio (HTML required o data-required)
  * @property {string} currentValue - Valor actual del campo
  * @property {FieldOption[]} [options] - Opciones disponibles (solo para select)
+ * @property {ValidationInfo} [validation] - Informacion de validacion
  */
 
 /**
  * @typedef {Object} FormSchema
  * @property {FormField[]} fields - Lista de campos del formulario
+ * @property {boolean} hasValidation - Si el formulario tiene validacion habilitada
  */
 
 /**
@@ -52,7 +61,9 @@ export class FormAnalyzer {
     }
 
     const fields = this._extractFields();
-    return { fields };
+    const hasValidation = this.form?.getAttribute('data-validate') === 'true';
+
+    return { fields, hasValidation };
   }
 
   /**
@@ -93,12 +104,17 @@ export class FormAnalyzer {
       return null;
     }
 
+    // Detectar required de HTML o data-required
+    const htmlRequired = element.hasAttribute('required');
+    const dataRequired = element.getAttribute('data-required') === 'true';
+    const isRequired = htmlRequired || dataRequired;
+
     /** @type {FormField} */
     const field = {
       name,
       type,
       description: element.getAttribute('data-description') || '',
-      required: element.hasAttribute('required'),
+      required: isRequired,
       currentValue: this._getFieldValue(element),
     };
 
@@ -107,7 +123,36 @@ export class FormAnalyzer {
       field.options = this._extractSelectOptions(/** @type {HTMLSelectElement} */ (element));
     }
 
+    // Extraer informacion de validacion
+    const validation = this._extractValidation(element, isRequired);
+    if (validation) {
+      field.validation = validation;
+    }
+
     return field;
+  }
+
+  /**
+   * Extrae informacion de validacion del elemento
+   * @param {HTMLElement} element
+   * @param {boolean} isRequired
+   * @returns {ValidationInfo|null}
+   * @private
+   */
+  _extractValidation(element, isRequired) {
+    const validateType = element.getAttribute('data-tovalidate');
+    const info = element.getAttribute('data-info');
+
+    // Si hay algun atributo de validacion, retornar el objeto
+    if (isRequired || validateType || info) {
+      return {
+        required: isRequired,
+        ...(validateType && { validateType }),
+        ...(info && { info }),
+      };
+    }
+
+    return null;
   }
 
   /**
@@ -197,6 +242,7 @@ export class FormAnalyzer {
    */
   refreshValues(schema) {
     return {
+      ...schema,
       fields: schema.fields.map((field) => {
         const element = this.getFieldByName(field.name);
         return {

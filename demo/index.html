@@ -64,6 +64,11 @@
       border-radius: 4px;
     }
 
+    .panel h2 .badge.validation {
+      background: #e8f5e9;
+      color: #2e7d32;
+    }
+
     .form-group {
       margin-bottom: 1rem;
     }
@@ -146,6 +151,22 @@
       color: #ef6c00;
     }
 
+    /* Info de validacion */
+    .validation-info {
+      background: #f3e5f5;
+      color: #7b1fa2;
+      padding: 0.75rem;
+      border-radius: 4px;
+      font-size: 0.85rem;
+      margin-bottom: 1rem;
+    }
+
+    .validation-info code {
+      background: rgba(0,0,0,0.1);
+      padding: 0.1rem 0.3rem;
+      border-radius: 2px;
+    }
+
     /* Estilos del componente */
     fillout-form-ai-assisted::part(container) {
       position: relative;
@@ -200,53 +221,78 @@
 </head>
 <body>
   <h1>fillout-form-ai-assisted-voice</h1>
-  <p class="description">Web Component para rellenar formularios mediante asistencia de voz. Haz clic en el boton del microfono y di tus datos.</p>
+  <p class="description">Web Component para rellenar formularios mediante asistencia de voz. Incluye validacion automatica con <code>@manufosela/automatic-form-validation</code>.</p>
 
   <div class="layout">
     <div class="panel">
-      <h2>Formulario de Contacto</h2>
+      <h2>
+        Formulario de Contacto
+        <span class="badge validation">Validacion activa</span>
+      </h2>
+
+      <div class="validation-info">
+        Tipos de validacion disponibles: <code>email</code>, <code>tel</code>, <code>nif</code>, <code>date</code>, <code>url</code>, <code>int</code>, <code>float</code>, <code>alpha</code>, etc.
+      </div>
 
       <fillout-form-ai-assisted
         endpoint="http://localhost:3000/api/ai"
         lang="es"
         voice-enabled>
 
-        <form id="contacto">
+        <!-- data-validate="true" activa la validacion -->
+        <!-- data-checkrealtime="true" valida al perder el foco -->
+        <form id="contacto" data-validate="true" data-checkrealtime="true">
           <div class="form-group">
-            <label for="nombre">Nombre completo *</label>
+            <label id="label_nombre" for="nombre">Nombre completo</label>
             <input
               type="text"
               id="nombre"
               name="nombre"
               data-description="Nombre completo del usuario"
-              required>
+              data-required="true"
+              data-tovalidate="alpha">
           </div>
 
           <div class="form-group">
-            <label for="email">Correo electronico *</label>
+            <label id="label_email" for="email">Correo electronico</label>
             <input
               type="email"
               id="email"
               name="email"
               data-description="Correo electronico de contacto"
-              required>
+              data-required="true"
+              data-tovalidate="email">
           </div>
 
           <div class="form-group">
-            <label for="telefono">Telefono</label>
+            <label id="label_telefono" for="telefono">Telefono</label>
             <input
               type="tel"
               id="telefono"
               name="telefono"
-              data-description="Numero de telefono con prefijo de pais">
+              data-description="Numero de telefono"
+              data-tovalidate="tel"
+              data-info="Formato: +34 612345678">
           </div>
 
           <div class="form-group">
-            <label for="pais">Pais</label>
+            <label id="label_nif" for="nif">NIF/DNI</label>
+            <input
+              type="text"
+              id="nif"
+              name="nif"
+              data-description="Documento de identidad"
+              data-tovalidate="nif"
+              data-info="Formato: 12345678A">
+          </div>
+
+          <div class="form-group">
+            <label id="label_pais" for="pais">Pais</label>
             <select
               id="pais"
               name="pais"
-              data-description="Pais de residencia">
+              data-description="Pais de residencia"
+              data-required="true">
               <option value="">Selecciona un pais</option>
               <option value="ES">Espana</option>
               <option value="MX">Mexico</option>
@@ -257,7 +303,7 @@
           </div>
 
           <div class="form-group">
-            <label for="mensaje">Mensaje</label>
+            <label id="label_mensaje" for="mensaje">Mensaje</label>
             <textarea
               id="mensaje"
               name="mensaje"
@@ -265,7 +311,7 @@
               data-description="Mensaje o comentario adicional"></textarea>
           </div>
 
-          <button type="submit">Enviar</button>
+          <button type="submit" data-checkform="true">Enviar</button>
         </form>
 
       </fillout-form-ai-assisted>
@@ -296,7 +342,8 @@
 
     component.addEventListener('fillout-ready', (e) => {
       statusEl.className = 'status-badge ready';
-      statusEl.textContent = 'Formulario analizado correctamente';
+      const validationStatus = e.detail.hasValidation ? ' (con validacion)' : '';
+      statusEl.textContent = 'Formulario analizado' + validationStatus;
       fieldCount.textContent = e.detail.fieldCount + ' campos';
       schemaOutput.textContent = JSON.stringify(e.detail.schema, null, 2);
       console.log('fillout-ready:', e.detail);
@@ -309,6 +356,11 @@
       console.error('fillout-error:', e.detail);
     });
 
+    component.addEventListener('fillout-form-submit', (e) => {
+      console.log('Formulario validado y enviado:', e.detail.data);
+      alert('Formulario validado correctamente!\n\n' + JSON.stringify(e.detail.data, null, 2));
+    });
+
     component.addEventListener('fillout-voice-start', () => {
       console.log('Grabacion iniciada');
     });
@@ -319,17 +371,8 @@
 
     component.addEventListener('fillout-field-updated', (e) => {
       console.log('Campo actualizado:', e.detail);
-      // Actualizar schema con valores actuales
       const schema = component.getFormSchema();
       schemaOutput.textContent = JSON.stringify(schema, null, 2);
-    });
-
-    document.getElementById('contacto').addEventListener('submit', (e) => {
-      e.preventDefault();
-      const formData = new FormData(e.target);
-      const data = Object.fromEntries(formData);
-      console.log('Formulario enviado:', data);
-      alert('Formulario enviado!\n\n' + JSON.stringify(data, null, 2));
     });
 
     // Actualizar schema cuando cambien los valores del formulario
