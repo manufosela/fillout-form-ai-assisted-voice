@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Demo - fillout-form-ai-assisted-voice</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 600px;
+      margin: 0 auto;
+      padding: 2rem;
+      background: #f5f5f5;
+    }
+
+    h1 {
+      color: #333;
+      margin-bottom: 1rem;
+    }
+
+    p {
+      color: #666;
+      margin-bottom: 2rem;
+    }
+
+    form {
+      background: white;
+      padding: 1.5rem;
+      border-radius: 8px;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+
+    .form-group {
+      margin-bottom: 1rem;
+    }
+
+    label {
+      display: block;
+      margin-bottom: 0.5rem;
+      font-weight: 500;
+      color: #333;
+    }
+
+    input, select, textarea {
+      width: 100%;
+      padding: 0.75rem;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+      font-size: 1rem;
+    }
+
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: #2196f3;
+      box-shadow: 0 0 0 2px rgba(33, 150, 243, 0.2);
+    }
+
+    button[type="submit"] {
+      background: #2196f3;
+      color: white;
+      border: none;
+      padding: 0.75rem 1.5rem;
+      border-radius: 4px;
+      font-size: 1rem;
+      cursor: pointer;
+      margin-top: 1rem;
+    }
+
+    button[type="submit"]:hover {
+      background: #1976d2;
+    }
+
+    /* Estilos personalizados del componente */
+    fillout-form-ai-assisted::part(container) {
+      position: relative;
+    }
+
+    fillout-form-ai-assisted::part(mic-button) {
+      position: fixed;
+      bottom: 2rem;
+      right: 2rem;
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      background: #2196f3;
+      box-shadow: 0 4px 12px rgba(33, 150, 243, 0.4);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.2s ease;
+    }
+
+    fillout-form-ai-assisted::part(mic-button):hover {
+      transform: scale(1.1);
+    }
+
+    fillout-form-ai-assisted::part(mic-button--listening) {
+      background: #e53935;
+      animation: pulse 1.5s infinite;
+    }
+
+    fillout-form-ai-assisted::part(mic-button--processing) {
+      background: #fb8c00;
+    }
+
+    @keyframes pulse {
+      0%, 100% { box-shadow: 0 4px 12px rgba(229, 57, 53, 0.4); }
+      50% { box-shadow: 0 4px 24px rgba(229, 57, 53, 0.6); }
+    }
+
+    fillout-form-ai-assisted::part(mic-button) svg {
+      fill: white !important;
+    }
+
+    .fillout-field-updated {
+      animation: highlight 1s ease;
+    }
+
+    @keyframes highlight {
+      0%, 100% { background: white; }
+      50% { background: #e3f2fd; }
+    }
+  </style>
+</head>
+<body>
+  <h1>Formulario con Asistencia de Voz</h1>
+  <p>Haz clic en el boton del microfono y di tus datos. Por ejemplo: "Me llamo Juan Garcia y mi correo es juan@ejemplo.com"</p>
+
+  <fillout-form-ai-assisted
+    endpoint="http://localhost:3000/api/ai"
+    lang="es"
+    voice-enabled>
+
+    <form id="contacto">
+      <div class="form-group">
+        <label for="nombre">Nombre completo *</label>
+        <input
+          type="text"
+          id="nombre"
+          name="nombre"
+          data-description="Nombre completo del usuario"
+          required>
+      </div>
+
+      <div class="form-group">
+        <label for="email">Correo electronico *</label>
+        <input
+          type="email"
+          id="email"
+          name="email"
+          data-description="Correo electronico de contacto"
+          required>
+      </div>
+
+      <div class="form-group">
+        <label for="telefono">Telefono</label>
+        <input
+          type="tel"
+          id="telefono"
+          name="telefono"
+          data-description="Numero de telefono con prefijo de pais">
+      </div>
+
+      <div class="form-group">
+        <label for="pais">Pais</label>
+        <select
+          id="pais"
+          name="pais"
+          data-description="Pais de residencia">
+          <option value="">Selecciona un pais</option>
+          <option value="ES">Espana</option>
+          <option value="MX">Mexico</option>
+          <option value="AR">Argentina</option>
+          <option value="CO">Colombia</option>
+          <option value="CL">Chile</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label for="mensaje">Mensaje</label>
+        <textarea
+          id="mensaje"
+          name="mensaje"
+          rows="4"
+          data-description="Mensaje o comentario adicional"></textarea>
+      </div>
+
+      <button type="submit">Enviar</button>
+    </form>
+
+  </fillout-form-ai-assisted>
+
+  <script type="module" src="../src/FilloutFormAiAssisted.js"></script>
+  <script>
+    document.querySelector('fillout-form-ai-assisted').addEventListener('fillout-voice-start', () => {
+      console.log('Grabacion iniciada');
+    });
+
+    document.querySelector('fillout-form-ai-assisted').addEventListener('fillout-voice-end', (e) => {
+      console.log('Grabacion finalizada:', e.detail);
+    });
+
+    document.querySelector('fillout-form-ai-assisted').addEventListener('fillout-field-updated', (e) => {
+      console.log('Campo actualizado:', e.detail);
+    });
+
+    document.querySelector('fillout-form-ai-assisted').addEventListener('fillout-error', (e) => {
+      console.error('Error:', e.detail);
+    });
+
+    document.getElementById('contacto').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const formData = new FormData(e.target);
+      console.log('Formulario enviado:', Object.fromEntries(formData));
+      alert('Formulario enviado (ver consola)');
+    });
+  </script>
+</body>
+</html>
