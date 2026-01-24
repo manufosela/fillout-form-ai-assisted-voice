@@ -167,6 +167,27 @@
       border-radius: 2px;
     }
 
+    .transcript-container {
+      background: #f8f9fa;
+      border-radius: 4px;
+      padding: 1rem;
+      min-height: 60px;
+      display: flex;
+      align-items: center;
+    }
+
+    .transcript-text {
+      margin: 0;
+      color: #333;
+      font-size: 0.95rem;
+      line-height: 1.4;
+    }
+
+    .transcript-text.interim {
+      color: #999;
+      font-style: italic;
+    }
+
     /* Estilos del componente */
     fillout-form-ai-assisted::part(container) {
       position: relative;
@@ -319,6 +340,19 @@
 
     <div class="panel">
       <h2>
+        Reconocimiento de Voz
+        <span class="badge" id="voice-status-badge">idle</span>
+      </h2>
+
+      <div id="voice-status" class="status-badge ready">
+        Pulsa el boton del microfono para hablar
+      </div>
+
+      <div class="transcript-container" id="transcript-container">
+        <p id="transcript-output" class="transcript-text">—</p>
+      </div>
+
+      <h2 style="margin-top: 1.5rem;">
         Form Schema
         <span class="badge" id="field-count">0 campos</span>
       </h2>
@@ -339,6 +373,9 @@
     const statusEl = document.getElementById('status');
     const schemaOutput = document.getElementById('schema-output');
     const fieldCount = document.getElementById('field-count');
+    const voiceStatusEl = document.getElementById('voice-status');
+    const voiceBadge = document.getElementById('voice-status-badge');
+    const transcriptOutput = document.getElementById('transcript-output');
 
     component.addEventListener('fillout-ready', (e) => {
       statusEl.className = 'status-badge ready';
@@ -350,9 +387,15 @@
     });
 
     component.addEventListener('fillout-error', (e) => {
-      statusEl.className = 'status-badge error';
-      statusEl.textContent = 'Error: ' + e.detail.message;
-      schemaOutput.textContent = JSON.stringify(e.detail, null, 2);
+      if (e.detail.type === 'voice-error') {
+        voiceStatusEl.className = 'status-badge error';
+        voiceStatusEl.textContent = 'Error: ' + e.detail.message;
+        voiceBadge.textContent = 'error';
+      } else {
+        statusEl.className = 'status-badge error';
+        statusEl.textContent = 'Error: ' + e.detail.message;
+        schemaOutput.textContent = JSON.stringify(e.detail, null, 2);
+      }
       console.error('fillout-error:', e.detail);
     });
 
@@ -362,10 +405,27 @@
     });
 
     component.addEventListener('fillout-voice-start', () => {
+      voiceStatusEl.className = 'status-badge error';
+      voiceStatusEl.textContent = 'Grabando... (pulsa de nuevo para detener)';
+      voiceBadge.textContent = 'listening';
+      transcriptOutput.textContent = '...';
+      transcriptOutput.className = 'transcript-text interim';
       console.log('Grabacion iniciada');
     });
 
     component.addEventListener('fillout-voice-end', (e) => {
+      voiceBadge.textContent = e.detail.transcript ? 'processing' : 'idle';
+      if (e.detail.transcript) {
+        voiceStatusEl.className = 'status-badge loading';
+        voiceStatusEl.textContent = 'Procesando transcripcion...';
+        transcriptOutput.textContent = e.detail.transcript;
+        transcriptOutput.className = 'transcript-text';
+      } else {
+        voiceStatusEl.className = 'status-badge ready';
+        voiceStatusEl.textContent = 'No se detecto voz';
+        transcriptOutput.textContent = '—';
+        transcriptOutput.className = 'transcript-text';
+      }
       console.log('Grabacion finalizada:', e.detail);
     });
 

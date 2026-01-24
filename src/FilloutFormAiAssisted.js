@@ -1,5 +1,7 @@
 import { LitElement, html, css } from 'lit';
 import { FormAnalyzer } from './core/FormAnalyzer.js';
+import { VoiceRecognition } from './core/VoiceRecognition.js';
+import { VoiceSynthesis } from './core/VoiceSynthesis.js';
 import { ValidateForm } from '@manufosela/automatic-form-validation';
 
 /**
@@ -97,6 +99,10 @@ export class FilloutFormAiAssisted extends LitElement {
     this._formSchema = null;
     /** @type {ValidateForm|null} */
     this._validator = null;
+    /** @type {VoiceRecognition|null} */
+    this._voiceRecognition = null;
+    /** @type {VoiceSynthesis|null} */
+    this._voiceSynthesis = null;
   }
 
   connectedCallback() {
@@ -104,7 +110,56 @@ export class FilloutFormAiAssisted extends LitElement {
     // Esperar al siguiente frame para que el slot este disponible
     requestAnimationFrame(() => {
       this._initFormAnalyzer();
+      this._initVoice();
     });
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    this._voiceRecognition?.destroy();
+    this._voiceSynthesis?.destroy();
+  }
+
+  /**
+   * Inicializa los modulos de voz
+   * @private
+   */
+  _initVoice() {
+    const langCode = this.lang.startsWith('en') ? 'en-US' : 'es-ES';
+
+    if (VoiceRecognition.isSupported()) {
+      this._voiceRecognition = new VoiceRecognition({ lang: langCode });
+      this._voiceRecognition.setCallbacks({
+        onResult: (transcript, isFinal) => {
+          if (isFinal) {
+            this._statusMessage = transcript;
+          } else {
+            this._statusMessage = transcript + '...';
+          }
+          this.requestUpdate();
+        },
+        onError: (error) => {
+          this._state = 'error';
+          this._statusMessage = error.message;
+          this._dispatchEvent('fillout-error', {
+            type: 'voice-error',
+            code: error.code,
+            message: error.message,
+          });
+          this.requestUpdate();
+        },
+        onEnd: (transcript) => {
+          this._state = transcript ? 'processing' : 'idle';
+          this._statusMessage = transcript ? (this.lang.startsWith('en') ? 'Processing...' : 'Procesando...') : '';
+          this._dispatchEvent('fillout-voice-end', { transcript });
+          this.requestUpdate();
+        },
+      });
+    }
+
+    if (this.voiceEnabled && VoiceSynthesis.isSupported()) {
+      this._voiceSynthesis = new VoiceSynthesis({ lang: langCode });
+    }
   }
 
   /**
@@ -344,18 +399,43 @@ export class FilloutFormAiAssisted extends LitElement {
    * Inicia la grabacion de voz
    */
   _startListening() {
-    this._state = 'listening';
-    this._dispatchEvent('fillout-voice-start', {});
-    // TODO: Implementar VoiceRecognition
+    if (!this._voiceRecognition) {
+      this._dispatchEvent('fillout-error', {
+        type: 'voice-error',
+        code: 'not-supported',
+        message: this.lang.startsWith('en')
+          ? 'Speech recognition not supported in this browser'
+          : 'Reconocimiento de voz no soportado en este navegador',
+      });
+      return;
+    }
+
+    const started = this._voiceRecognition.start();
+    if (started) {
+      this._state = 'listening';
+      this._statusMessage = this.lang.startsWith('en') ? 'Listening...' : 'Escuchando...';
+      this._dispatchEvent('fillout-voice-start', {});
+    }
   }
 
   /**
    * Detiene la grabacion de voz
    */
   _stopListening() {
-    this._state = 'processing';
-    this._dispatchEvent('fillout-voice-end', { transcript: '' });
-    // TODO: Implementar procesamiento
+    if (this._voiceRecognition) {
+      this._voiceRecognition.stop();
+    }
+  }
+
+  /**
+   * Sintetiza texto a voz
+   * @param {string} text - Texto a hablar
+   * @returns {Promise<void>}
+   */
+  async speak(text) {
+    if (this._voiceSynthesis && this.voiceEnabled) {
+      await this._voiceSynthesis.speak(text);
+    }
   }
 
   /**

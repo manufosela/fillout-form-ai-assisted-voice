@@ -56,10 +56,49 @@ describe('FilloutFormAiAssisted', () => {
   });
 
   describe('voice events', () => {
+    let MockRecognition;
+    let originalSpeechRecognition;
+    let originalWebkitSpeechRecognition;
+
+    beforeEach(() => {
+      originalSpeechRecognition = window.SpeechRecognition;
+      originalWebkitSpeechRecognition = /** @type {any} */ (window).webkitSpeechRecognition;
+      MockRecognition = class {
+        constructor() {
+          this.lang = '';
+          this.continuous = false;
+          this.interimResults = false;
+          this.onresult = null;
+          this.onerror = null;
+          this.onend = null;
+        }
+
+        start() {}
+        stop() { if (this.onend) this.onend(); }
+        abort() {}
+      };
+      window.SpeechRecognition = /** @type {any} */ (MockRecognition);
+    });
+
+    afterEach(() => {
+      window.SpeechRecognition = originalSpeechRecognition;
+      if (originalWebkitSpeechRecognition) {
+        /** @type {any} */ (window).webkitSpeechRecognition = originalWebkitSpeechRecognition;
+      }
+    });
+
+    /** Espera dos frames para que requestAnimationFrame se complete */
+    async function waitForInit() {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+
     it('should dispatch fillout-voice-start event on button click', async () => {
       const el = await fixture(html`
         <fillout-form-ai-assisted></fillout-form-ai-assisted>
       `);
+
+      await waitForInit();
 
       let eventFired = false;
       el.addEventListener('fillout-voice-start', () => {
@@ -70,6 +109,42 @@ describe('FilloutFormAiAssisted', () => {
       button.click();
 
       expect(eventFired).to.be.true;
+    });
+
+    it('should dispatch fillout-error when voice is not supported', async () => {
+      window.SpeechRecognition = undefined;
+      delete /** @type {any} */ (window).webkitSpeechRecognition;
+
+      const el = await fixture(html`
+        <fillout-form-ai-assisted></fillout-form-ai-assisted>
+      `);
+
+      await waitForInit();
+
+      let errorEvent = null;
+      el.addEventListener('fillout-error', (e) => {
+        errorEvent = e;
+      });
+
+      const button = el.shadowRoot?.querySelector('.mic-button');
+      button.click();
+
+      expect(errorEvent).to.not.be.null;
+      expect(errorEvent.detail.type).to.equal('voice-error');
+      expect(errorEvent.detail.code).to.equal('not-supported');
+    });
+
+    it('should change state to listening when recording starts', async () => {
+      const el = await fixture(html`
+        <fillout-form-ai-assisted></fillout-form-ai-assisted>
+      `);
+
+      await waitForInit();
+
+      const button = el.shadowRoot?.querySelector('.mic-button');
+      button.click();
+
+      expect(el._state).to.equal('listening');
     });
   });
 
