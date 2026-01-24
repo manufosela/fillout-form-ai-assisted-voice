@@ -221,6 +221,63 @@
       background: #fb8c00;
     }
 
+    fillout-form-ai-assisted::part(mic-button--asking) {
+      background: #1976d2;
+      animation: pulse-blue 1.5s infinite;
+    }
+
+    @keyframes pulse-blue {
+      0%, 100% { box-shadow: 0 4px 12px rgba(25, 118, 210, 0.4); }
+      50% { box-shadow: 0 4px 24px rgba(25, 118, 210, 0.6); }
+    }
+
+    .mode-toggle {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+      padding: 0.75rem;
+      background: #f5f5f5;
+      border-radius: 6px;
+    }
+
+    .mode-toggle label {
+      margin: 0;
+      font-weight: normal;
+      font-size: 0.9rem;
+    }
+
+    .mode-toggle select {
+      width: auto;
+      padding: 0.4rem 0.6rem;
+      font-size: 0.9rem;
+    }
+
+    .guided-progress {
+      display: none;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.5rem 0.75rem;
+      background: #e3f2fd;
+      border-radius: 4px;
+      font-size: 0.85rem;
+      margin-bottom: 0.75rem;
+    }
+
+    .guided-progress.active {
+      display: flex;
+    }
+
+    .guided-progress .field-name {
+      font-weight: 600;
+      color: #1976d2;
+    }
+
+    .guided-progress .progress-count {
+      margin-left: auto;
+      color: #666;
+    }
+
     @keyframes pulse {
       0%, 100% { box-shadow: 0 4px 12px rgba(229, 57, 53, 0.4); }
       50% { box-shadow: 0 4px 24px rgba(229, 57, 53, 0.6); }
@@ -251,8 +308,21 @@
         <span class="badge validation">Validacion activa</span>
       </h2>
 
+      <div class="mode-toggle">
+        <label for="mode-select">Modo:</label>
+        <select id="mode-select">
+          <option value="free">Libre (free)</option>
+          <option value="guided">Guiado (guided)</option>
+        </select>
+      </div>
+
       <div class="validation-info">
         Tipos de validacion disponibles: <code>email</code>, <code>tel</code>, <code>nif</code>, <code>date</code>, <code>url</code>, <code>int</code>, <code>float</code>, <code>alpha</code>, etc.
+      </div>
+
+      <div class="guided-progress" id="guided-progress">
+        Campo: <span class="field-name" id="guided-field-name">—</span>
+        <span class="progress-count" id="guided-progress-count"></span>
       </div>
 
       <fillout-form-ai-assisted
@@ -440,6 +510,36 @@
       console.log('Campo actualizado:', e.detail);
       const schema = component.getFormSchema();
       schemaOutput.textContent = JSON.stringify(schema, null, 2);
+    });
+
+    // Modo toggle
+    const modeSelect = document.getElementById('mode-select');
+    const guidedProgress = document.getElementById('guided-progress');
+    const guidedFieldName = document.getElementById('guided-field-name');
+    const guidedProgressCount = document.getElementById('guided-progress-count');
+
+    modeSelect.addEventListener('change', (e) => {
+      component.mode = e.target.value;
+      guidedProgress.classList.toggle('active', false);
+      console.log('Modo cambiado a:', e.target.value);
+    });
+
+    // Eventos guiados
+    component.addEventListener('fillout-guided-ask', (e) => {
+      guidedProgress.classList.add('active');
+      guidedFieldName.textContent = e.detail.fieldName;
+      guidedProgressCount.textContent = `${e.detail.index + 1} / ${e.detail.total}`;
+      voiceStatusEl.className = 'status-badge loading';
+      voiceStatusEl.textContent = e.detail.question;
+      console.log('Pregunta guiada:', e.detail);
+    });
+
+    component.addEventListener('fillout-guided-complete', (e) => {
+      guidedProgress.classList.remove('active');
+      voiceStatusEl.className = 'status-badge ready';
+      voiceStatusEl.textContent = 'Formulario completado en modo guiado';
+      voiceBadge.textContent = 'idle';
+      console.log('Flujo guiado completado:', e.detail.filledFields);
     });
 
     // Actualizar schema cuando cambien los valores del formulario

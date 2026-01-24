@@ -26,13 +26,12 @@ app.use(cors());
 app.use(express.json());
 
 /**
- * Construye el system prompt para la IA
+ * Genera la descripcion de los campos del formulario
  * @param {Object} formSchema
- * @param {string} lang
  * @returns {string}
  */
-function buildSystemPrompt(formSchema, lang) {
-  const fieldDescriptions = formSchema.fields.map((f) => {
+function buildFieldDescriptions(formSchema) {
+  return formSchema.fields.map((f) => {
     let desc = `- ${f.name} (${f.type}): ${f.description || 'sin descripcion'}`;
     if (f.required) desc += ' [OBLIGATORIO]';
     if (f.currentValue) desc += ` [valor actual: "${f.currentValue}"]`;
@@ -47,6 +46,16 @@ function buildSystemPrompt(formSchema, lang) {
     }
     return desc;
   }).join('\n');
+}
+
+/**
+ * Construye el system prompt para el modo free
+ * @param {Object} formSchema
+ * @param {string} lang
+ * @returns {string}
+ */
+function buildSystemPrompt(formSchema, lang) {
+  const fieldDescriptions = buildFieldDescriptions(formSchema);
 
   const instructions = lang === 'en'
     ? `You are a form filling assistant. Extract data from the user's message and map it to form fields.
@@ -73,6 +82,60 @@ Reglas:
   return `${instructions}
 
 Form fields:
+${fieldDescriptions}`;
+}
+
+/**
+ * Construye el system prompt para el modo guiado
+ * @param {Object} formSchema
+ * @param {string} lang
+ * @param {string} currentField - Nombre del campo actual
+ * @returns {string}
+ */
+function buildGuidedSystemPrompt(formSchema, lang, currentField) {
+  const fieldDescriptions = buildFieldDescriptions(formSchema);
+  const targetField = formSchema.fields.find((f) => f.name === currentField);
+  const fieldDesc = targetField
+    ? `${targetField.name} (${targetField.type}): ${targetField.description || currentField}`
+    : currentField;
+
+  const instructions = lang === 'en'
+    ? `You are a form filling assistant in GUIDED mode. The user is answering a specific question about ONE field.
+Current field: ${fieldDesc}
+${targetField?.validation?.validateType ? `Validation: ${targetField.validation.validateType}` : ''}
+${targetField?.validation?.info ? `Format: ${targetField.validation.info}` : ''}
+${targetField?.options ? `Valid options: ${targetField.options.map((o) => `${o.value}="${o.label}"`).join(', ')}` : ''}
+
+Respond ONLY with valid JSON in this exact format:
+{"fieldsToUpdate": {"${currentField}": "extracted_value"}, "message": "brief confirmation", "isComplete": false, "rejected": false, "rejectionReason": ""}
+
+Rules:
+- Extract ONLY the value for field "${currentField}" from the user's message
+- Validate the value matches the expected type and format
+- If the value is invalid or doesn't match, set rejected=true and explain in rejectionReason
+- For select fields, use the option VALUE (not the label)
+- Set isComplete to true only when ALL required fields have values
+- If rejected, fieldsToUpdate should be empty`
+    : `Eres un asistente para rellenar formularios en modo GUIADO. El usuario responde a una pregunta sobre UN campo especifico.
+Campo actual: ${fieldDesc}
+${targetField?.validation?.validateType ? `Validacion: ${targetField.validation.validateType}` : ''}
+${targetField?.validation?.info ? `Formato: ${targetField.validation.info}` : ''}
+${targetField?.options ? `Opciones validas: ${targetField.options.map((o) => `${o.value}="${o.label}"`).join(', ')}` : ''}
+
+Responde UNICAMENTE con JSON valido en este formato exacto:
+{"fieldsToUpdate": {"${currentField}": "valor_extraido"}, "message": "confirmacion breve", "isComplete": false, "rejected": false, "rejectionReason": ""}
+
+Reglas:
+- Extrae SOLO el valor para el campo "${currentField}" del mensaje del usuario
+- Valida que el valor coincida con el tipo y formato esperado
+- Si el valor es invalido o no coincide, pon rejected=true y explica en rejectionReason
+- Para campos select, usa el VALUE de la opcion (no el label)
+- Pon isComplete en true solo cuando TODOS los campos obligatorios tengan valor
+- Si rejected es true, fieldsToUpdate debe estar vacio`;
+
+  return `${instructions}
+
+All form fields:
 ${fieldDescriptions}`;
 }
 
@@ -186,7 +249,7 @@ async function callOllama(systemPrompt, userMessage) {
  */
 app.post('/api/ai', async (req, res) => {
   try {
-    const { transcript, formSchema, lang } = req.body;
+    const { transcript, formSchema, lang, mode, currentField } = req.body;
 
     if (!transcript) {
       return res.status(400).json({ error: 'transcript is required' });
@@ -196,7 +259,11 @@ app.post('/api/ai', async (req, res) => {
       return res.status(400).json({ error: 'formSchema is required' });
     }
 
-    const systemPrompt = buildSystemPrompt(formSchema, lang || 'es');
+    const langValue = lang || 'es';
+    const systemPrompt = mode === 'guided' && currentField
+      ? buildGuidedSystemPrompt(formSchema, langValue, currentField)
+      : buildSystemPrompt(formSchema, langValue);
+
     const provider = process.env.AI_PROVIDER || 'openai';
 
     let result;
@@ -218,6 +285,8 @@ app.post('/api/ai', async (req, res) => {
       fieldsToUpdate: result.fieldsToUpdate || {},
       message: result.message || '',
       isComplete: Boolean(result.isComplete),
+      rejected: Boolean(result.rejected),
+      rejectionReason: result.rejectionReason || '',
     };
 
     res.json(response);

@@ -4,10 +4,11 @@ import { VoiceRecognition } from './core/VoiceRecognition.js';
 import { VoiceSynthesis } from './core/VoiceSynthesis.js';
 import { AiConnector } from './core/AiConnector.js';
 import { FormFiller } from './core/FormFiller.js';
+import { GuidedFlow } from './core/GuidedFlow.js';
 import { ValidateForm } from '@manufosela/automatic-form-validation';
 
 /**
- * @typedef {'idle' | 'listening' | 'processing' | 'error'} ComponentState
+ * @typedef {'idle' | 'listening' | 'processing' | 'asking' | 'error'} ComponentState
  */
 
 /**
@@ -78,6 +79,7 @@ export class FilloutFormAiAssisted extends LitElement {
   static properties = {
     endpoint: { type: String },
     lang: { type: String },
+    mode: { type: String },
     voiceEnabled: { type: Boolean, attribute: 'voice-enabled' },
     _state: { state: true },
     _statusMessage: { state: true },
@@ -89,6 +91,8 @@ export class FilloutFormAiAssisted extends LitElement {
     this.endpoint = '';
     /** @type {string} */
     this.lang = 'es';
+    /** @type {'free' | 'guided'} */
+    this.mode = 'free';
     /** @type {boolean} */
     this.voiceEnabled = true;
     /** @type {ComponentState} */
@@ -109,6 +113,10 @@ export class FilloutFormAiAssisted extends LitElement {
     this._aiConnector = null;
     /** @type {FormFiller|null} */
     this._formFiller = null;
+    /** @type {GuidedFlow|null} */
+    this._guidedFlow = null;
+    /** @type {boolean} */
+    this._guidedActive = false;
   }
 
   connectedCallback() {
@@ -364,6 +372,7 @@ export class FilloutFormAiAssisted extends LitElement {
       idle: '#666',
       listening: '#e53935',
       processing: '#fb8c00',
+      asking: '#1976d2',
       error: '#d32f2f',
     };
 
@@ -395,6 +404,7 @@ export class FilloutFormAiAssisted extends LitElement {
       idle: { es: 'Iniciar grabacion', en: 'Start recording' },
       listening: { es: 'Detener grabacion', en: 'Stop recording' },
       processing: { es: 'Procesando...', en: 'Processing...' },
+      asking: { es: 'Esperando respuesta...', en: 'Waiting for answer...' },
       error: { es: 'Error - Reintentar', en: 'Error - Retry' },
     };
 
@@ -406,11 +416,96 @@ export class FilloutFormAiAssisted extends LitElement {
    * Alterna el estado de grabacion
    */
   _toggleListening() {
+    if (this.mode === 'guided') {
+      this._handleGuidedToggle();
+      return;
+    }
     if (this._state === 'idle' || this._state === 'error') {
       this._startListening();
     } else if (this._state === 'listening') {
       this._stopListening();
     }
+  }
+
+  /**
+   * Maneja el toggle del microfono en modo guiado
+   * @private
+   */
+  _handleGuidedToggle() {
+    if (this._state === 'listening') {
+      this._stopListening();
+      return;
+    }
+    if (this._state === 'processing' || this._state === 'asking') {
+      return;
+    }
+    if (!this._guidedActive) {
+      this._startGuidedFlow();
+    } else {
+      this._startListening();
+    }
+  }
+
+  /**
+   * Inicia el flujo guiado desde el principio
+   * @private
+   */
+  async _startGuidedFlow() {
+    const schema = this.getFormSchema();
+    if (!schema) return;
+
+    this._guidedFlow = new GuidedFlow({ lang: this.lang });
+    const fieldInfo = this._guidedFlow.start(schema);
+
+    if (!fieldInfo) {
+      this._dispatchEvent('fillout-guided-complete', {
+        filledFields: this._getFilledFieldsMap(),
+      });
+      return;
+    }
+
+    this._guidedActive = true;
+    await this._askGuidedField(fieldInfo);
+  }
+
+  /**
+   * Formula la pregunta del campo guiado y espera respuesta
+   * @param {import('./core/GuidedFlow.js').GuidedFieldInfo} fieldInfo
+   * @private
+   */
+  async _askGuidedField(fieldInfo) {
+    this._state = 'asking';
+    this._statusMessage = fieldInfo.question;
+    this.requestUpdate();
+
+    this._dispatchEvent('fillout-guided-ask', {
+      fieldName: fieldInfo.fieldName,
+      question: fieldInfo.question,
+      index: fieldInfo.index,
+      total: fieldInfo.total,
+    });
+
+    await this.speak(fieldInfo.question);
+
+    this._startListening();
+  }
+
+  /**
+   * Obtiene un mapa de los campos rellenos
+   * @returns {Record<string, string>}
+   * @private
+   */
+  _getFilledFieldsMap() {
+    const schema = this.getFormSchema();
+    if (!schema) return {};
+    /** @type {Record<string, string>} */
+    const filled = {};
+    schema.fields.forEach((f) => {
+      if (f.currentValue) {
+        filled[f.name] = f.currentValue;
+      }
+    });
+    return filled;
   }
 
   /**
@@ -451,29 +546,16 @@ export class FilloutFormAiAssisted extends LitElement {
    * @private
    */
   async _processTranscript(transcript) {
+    if (this.mode === 'guided' && this._guidedActive) {
+      await this._processGuidedTranscript(transcript);
+      return;
+    }
+
     this._state = 'processing';
     this._statusMessage = this.lang.startsWith('en') ? 'Processing...' : 'Procesando...';
     this.requestUpdate();
 
-    if (!this._aiConnector) {
-      if (this.endpoint) {
-        this._aiConnector = new AiConnector({
-          endpoint: this.endpoint,
-          lang: this.lang,
-        });
-      } else {
-        this._state = 'error';
-        this._statusMessage = this.lang.startsWith('en')
-          ? 'No AI endpoint configured'
-          : 'No hay endpoint de IA configurado';
-        this._dispatchEvent('fillout-error', {
-          type: 'no-endpoint',
-          message: this._statusMessage,
-        });
-        this.requestUpdate();
-        return;
-      }
-    }
+    if (!this._ensureAiConnector()) return;
 
     try {
       const schema = this.getFormSchema();
@@ -527,6 +609,183 @@ export class FilloutFormAiAssisted extends LitElement {
         status: /** @type {any} */ (error).status,
       });
       this.requestUpdate();
+    }
+  }
+
+  /**
+   * Asegura que el AiConnector esta inicializado
+   * @returns {boolean} true si esta listo
+   * @private
+   */
+  _ensureAiConnector() {
+    if (!this._aiConnector) {
+      if (this.endpoint) {
+        this._aiConnector = new AiConnector({
+          endpoint: this.endpoint,
+          lang: this.lang,
+        });
+      } else {
+        this._state = 'error';
+        this._statusMessage = this.lang.startsWith('en')
+          ? 'No AI endpoint configured'
+          : 'No hay endpoint de IA configurado';
+        this._dispatchEvent('fillout-error', {
+          type: 'no-endpoint',
+          message: this._statusMessage,
+        });
+        this.requestUpdate();
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Procesa la transcripcion en modo guiado
+   * @param {string} transcript
+   * @private
+   */
+  async _processGuidedTranscript(transcript) {
+    if (!this._guidedFlow) return;
+
+    // Verificar comandos de navegacion
+    const command = this._guidedFlow.parseNavigationCommand(transcript);
+    if (command) {
+      await this._handleGuidedCommand(command);
+      return;
+    }
+
+    this._state = 'processing';
+    this._statusMessage = this.lang.startsWith('en') ? 'Processing...' : 'Procesando...';
+    this.requestUpdate();
+
+    if (!this._ensureAiConnector()) return;
+
+    try {
+      const schema = this.getFormSchema();
+      if (!schema) {
+        throw new Error('No form schema available');
+      }
+
+      const currentField = this._guidedFlow.getCurrentField();
+      if (!currentField) return;
+
+      const response = await this._aiConnector.sendGuidedTranscript(
+        transcript,
+        schema,
+        currentField.fieldName
+      );
+      this._dispatchEvent('fillout-ai-response', { response });
+
+      if (response.rejected) {
+        // Repetir la pregunta con el mensaje de rechazo
+        const message = response.message || (this.lang.startsWith('en')
+          ? 'Invalid value, please try again.'
+          : 'Valor no valido, por favor intentalo de nuevo.');
+        this._statusMessage = message;
+        this.requestUpdate();
+        await this.speak(message);
+        await this._askGuidedField(currentField);
+        return;
+      }
+
+      // Rellenar el campo
+      if (response.fieldsToUpdate && Object.keys(response.fieldsToUpdate).length > 0) {
+        if (this._formFiller) {
+          const results = this._formFiller.fillFields(response.fieldsToUpdate);
+          results.forEach((result) => {
+            if (result.success) {
+              this._dispatchEvent('fillout-field-updated', {
+                field: result.field,
+                value: result.value,
+              });
+            }
+          });
+        }
+      }
+
+      // Leer confirmacion
+      if (response.message) {
+        this._statusMessage = response.message;
+        this.requestUpdate();
+        await this.speak(response.message);
+      }
+
+      // Actualizar schema y avanzar
+      const updatedSchema = this.getFormSchema();
+      if (updatedSchema) {
+        this._guidedFlow.updateSchema(updatedSchema);
+      }
+
+      const nextField = this._guidedFlow.next();
+      if (!nextField || this._guidedFlow.isComplete()) {
+        this._guidedActive = false;
+        this._state = 'idle';
+        this._statusMessage = '';
+        this.requestUpdate();
+        this._dispatchEvent('fillout-guided-complete', {
+          filledFields: this._getFilledFieldsMap(),
+        });
+      } else {
+        await this._askGuidedField(nextField);
+      }
+    } catch (error) {
+      this._state = 'error';
+      this._statusMessage = /** @type {Error} */ (error).message;
+      this._dispatchEvent('fillout-error', {
+        type: 'ai-error',
+        message: /** @type {Error} */ (error).message,
+        status: /** @type {any} */ (error).status,
+      });
+      this.requestUpdate();
+    }
+  }
+
+  /**
+   * Maneja un comando de navegacion en modo guiado
+   * @param {'next' | 'skip' | 'back'} command
+   * @private
+   */
+  async _handleGuidedCommand(command) {
+    if (!this._guidedFlow) return;
+
+    /** @type {import('./core/GuidedFlow.js').GuidedFieldInfo|null} */
+    let fieldInfo = null;
+
+    switch (command) {
+      case 'next': {
+        fieldInfo = this._guidedFlow.next();
+        break;
+      }
+      case 'skip': {
+        const result = this._guidedFlow.skip();
+        if (!result.skipped) {
+          const msg = this.lang.startsWith('en')
+            ? 'This field is required and cannot be skipped.'
+            : 'Este campo es obligatorio y no se puede saltar.';
+          await this.speak(msg);
+          await this._askGuidedField(result.fieldInfo);
+          return;
+        }
+        fieldInfo = result.fieldInfo;
+        break;
+      }
+      case 'back': {
+        fieldInfo = this._guidedFlow.previous();
+        break;
+      }
+    }
+
+    if (!fieldInfo) {
+      this._guidedActive = false;
+      this._state = 'idle';
+      this._statusMessage = '';
+      this.requestUpdate();
+      this._dispatchEvent('fillout-guided-complete', {
+        filledFields: this._getFilledFieldsMap(),
+      });
+    } else {
+      await this._askGuidedField(fieldInfo);
     }
   }
 

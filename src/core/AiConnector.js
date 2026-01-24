@@ -3,6 +3,8 @@
  * @property {string} transcript - Transcripcion de voz del usuario
  * @property {import('./FormAnalyzer.js').FormSchema} formSchema - Schema del formulario
  * @property {string} lang - Idioma (es, en)
+ * @property {string} [mode] - Modo de operacion (free, guided)
+ * @property {string} [currentField] - Campo actual en modo guiado
  */
 
 /**
@@ -10,6 +12,8 @@
  * @property {Record<string, string>} fieldsToUpdate - Campos a actualizar {nombre: valor}
  * @property {string} message - Mensaje de respuesta para el usuario
  * @property {boolean} isComplete - Si el formulario esta completo
+ * @property {boolean} [rejected] - Si el valor fue rechazado (modo guiado)
+ * @property {string} [rejectionReason] - Razon del rechazo
  */
 
 /**
@@ -39,22 +43,50 @@ export class AiConnector {
   }
 
   /**
-   * Envia la transcripcion y el schema al endpoint de IA
+   * Envia la transcripcion y el schema al endpoint de IA (modo free)
    * @param {string} transcript - Texto del usuario
    * @param {import('./FormAnalyzer.js').FormSchema} formSchema - Schema del formulario
    * @returns {Promise<AiResponse>}
    */
   async sendTranscript(transcript, formSchema) {
-    if (!this.endpoint) {
-      throw new Error('No endpoint configured');
-    }
-
     /** @type {AiRequest} */
     const payload = {
       transcript,
       formSchema,
       lang: this.lang,
     };
+    return this._doFetch(payload);
+  }
+
+  /**
+   * Envia la transcripcion en modo guiado con el campo actual
+   * @param {string} transcript - Texto del usuario
+   * @param {import('./FormAnalyzer.js').FormSchema} formSchema - Schema del formulario
+   * @param {string} currentField - Nombre del campo que se esta rellenando
+   * @returns {Promise<AiResponse>}
+   */
+  async sendGuidedTranscript(transcript, formSchema, currentField) {
+    /** @type {AiRequest} */
+    const payload = {
+      transcript,
+      formSchema,
+      lang: this.lang,
+      mode: 'guided',
+      currentField,
+    };
+    return this._doFetch(payload);
+  }
+
+  /**
+   * Realiza el fetch al endpoint con el payload dado
+   * @param {AiRequest} payload
+   * @returns {Promise<AiResponse>}
+   * @private
+   */
+  async _doFetch(payload) {
+    if (!this.endpoint) {
+      throw new Error('No endpoint configured');
+    }
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), this.timeout);
@@ -119,6 +151,8 @@ export class AiConnector {
       fieldsToUpdate: /** @type {Record<string, string>} */ (response.fieldsToUpdate) || {},
       message: String(response.message || ''),
       isComplete: Boolean(response.isComplete),
+      rejected: Boolean(response.rejected),
+      rejectionReason: String(response.rejectionReason || ''),
     };
   }
 
