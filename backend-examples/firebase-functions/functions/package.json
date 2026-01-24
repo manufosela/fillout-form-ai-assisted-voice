@@ -1,0 +1,18 @@
+{
+  "name": "fillout-form-backend-firebase",
+  "version": "1.0.0",
+  "description": "Firebase Cloud Function para fillout-form-ai-assisted-voice",
+  "type": "module",
+  "main": "index.js",
+  "engines": {
+    "node": "18"
+  },
+  "scripts": {
+    "serve": "firebase emulators:start --only functions",
+    "deploy": "firebase deploy --only functions"
+  },
+  "dependencies": {
+    "firebase-admin": "^12.0.0",
+    "firebase-functions": "^6.0.0"
+  }
+}

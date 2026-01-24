@@ -360,6 +360,38 @@ fillout-form-ai-assisted::part(status-text) {
 }
 ```
 
+## Backend de Ejemplo
+
+El proyecto incluye dos backends de ejemplo. Cada uno tiene su propio README con instrucciones detalladas paso a paso.
+
+### Opcion 1: Node.js + Express (desarrollo local)
+
+Ideal para desarrollo y prototipado rapido. Soporta OpenAI, Anthropic y Ollama (modelos locales).
+
+```bash
+cd backend-examples/nodejs-express
+cp .env.example .env
+# Editar .env con tu API key
+npm install
+npm start
+```
+
+Ver instrucciones completas en [`backend-examples/nodejs-express/README.md`](backend-examples/nodejs-express/README.md)
+
+### Opcion 2: Firebase Cloud Functions (produccion)
+
+Ideal para desplegar en produccion sin gestionar servidores. Escalado automatico.
+
+```bash
+cd backend-examples/firebase-functions
+# Configurar proyecto Firebase
+firebase functions:secrets:set OPENAI_API_KEY
+cd functions && npm install && cd ..
+firebase deploy --only functions
+```
+
+Ver instrucciones completas en [`backend-examples/firebase-functions/README.md`](backend-examples/firebase-functions/README.md)
+
 ## Compatibilidad de Navegadores
 
 | Navegador | Web Speech API | Notas |
