@@ -2,6 +2,8 @@ import { LitElement, html, css } from 'lit';
 import { FormAnalyzer } from './core/FormAnalyzer.js';
 import { VoiceRecognition } from './core/VoiceRecognition.js';
 import { VoiceSynthesis } from './core/VoiceSynthesis.js';
+import { AiConnector } from './core/AiConnector.js';
+import { FormFiller } from './core/FormFiller.js';
 import { ValidateForm } from '@manufosela/automatic-form-validation';
 
 /**
@@ -103,6 +105,10 @@ export class FilloutFormAiAssisted extends LitElement {
     this._voiceRecognition = null;
     /** @type {VoiceSynthesis|null} */
     this._voiceSynthesis = null;
+    /** @type {AiConnector|null} */
+    this._aiConnector = null;
+    /** @type {FormFiller|null} */
+    this._formFiller = null;
   }
 
   connectedCallback() {
@@ -121,7 +127,7 @@ export class FilloutFormAiAssisted extends LitElement {
   }
 
   /**
-   * Inicializa los modulos de voz
+   * Inicializa los modulos de voz y el conector IA
    * @private
    */
   _initVoice() {
@@ -149,16 +155,27 @@ export class FilloutFormAiAssisted extends LitElement {
           this.requestUpdate();
         },
         onEnd: (transcript) => {
-          this._state = transcript ? 'processing' : 'idle';
-          this._statusMessage = transcript ? (this.lang.startsWith('en') ? 'Processing...' : 'Procesando...') : '';
           this._dispatchEvent('fillout-voice-end', { transcript });
-          this.requestUpdate();
+          if (transcript) {
+            this._processTranscript(transcript);
+          } else {
+            this._state = 'idle';
+            this._statusMessage = '';
+            this.requestUpdate();
+          }
         },
       });
     }
 
     if (this.voiceEnabled && VoiceSynthesis.isSupported()) {
       this._voiceSynthesis = new VoiceSynthesis({ lang: langCode });
+    }
+
+    if (this.endpoint) {
+      this._aiConnector = new AiConnector({
+        endpoint: this.endpoint,
+        lang: this.lang,
+      });
     }
   }
 
@@ -172,6 +189,7 @@ export class FilloutFormAiAssisted extends LitElement {
 
     if (form) {
       this._formSchema = this._formAnalyzer.getSchema();
+      this._formFiller = new FormFiller(form);
 
       // Inicializar validador si el formulario tiene data-validate="true"
       if (this._formSchema?.hasValidation) {
@@ -424,6 +442,91 @@ export class FilloutFormAiAssisted extends LitElement {
   _stopListening() {
     if (this._voiceRecognition) {
       this._voiceRecognition.stop();
+    }
+  }
+
+  /**
+   * Procesa la transcripcion: envia a IA, rellena formulario, lee respuesta
+   * @param {string} transcript
+   * @private
+   */
+  async _processTranscript(transcript) {
+    this._state = 'processing';
+    this._statusMessage = this.lang.startsWith('en') ? 'Processing...' : 'Procesando...';
+    this.requestUpdate();
+
+    if (!this._aiConnector) {
+      if (this.endpoint) {
+        this._aiConnector = new AiConnector({
+          endpoint: this.endpoint,
+          lang: this.lang,
+        });
+      } else {
+        this._state = 'error';
+        this._statusMessage = this.lang.startsWith('en')
+          ? 'No AI endpoint configured'
+          : 'No hay endpoint de IA configurado';
+        this._dispatchEvent('fillout-error', {
+          type: 'no-endpoint',
+          message: this._statusMessage,
+        });
+        this.requestUpdate();
+        return;
+      }
+    }
+
+    try {
+      const schema = this.getFormSchema();
+      if (!schema) {
+        throw new Error('No form schema available');
+      }
+
+      const response = await this._aiConnector.sendTranscript(transcript, schema);
+      this._dispatchEvent('fillout-ai-response', { response });
+
+      // Rellenar campos
+      if (response.fieldsToUpdate && Object.keys(response.fieldsToUpdate).length > 0) {
+        if (this._formFiller) {
+          const results = this._formFiller.fillFields(response.fieldsToUpdate);
+          results.forEach((result) => {
+            if (result.success) {
+              this._dispatchEvent('fillout-field-updated', {
+                field: result.field,
+                value: result.value,
+              });
+            }
+          });
+
+          // Verificar si el formulario esta completo
+          if (response.isComplete) {
+            const updatedSchema = this.getFormSchema();
+            this._dispatchEvent('fillout-form-filled', {
+              fields: response.fieldsToUpdate,
+              schema: updatedSchema,
+            });
+          }
+        }
+      }
+
+      // Leer respuesta con TTS
+      if (response.message) {
+        this._statusMessage = response.message;
+        this.requestUpdate();
+        await this.speak(response.message);
+      }
+
+      this._state = 'idle';
+      this._statusMessage = '';
+      this.requestUpdate();
+    } catch (error) {
+      this._state = 'error';
+      this._statusMessage = /** @type {Error} */ (error).message;
+      this._dispatchEvent('fillout-error', {
+        type: 'ai-error',
+        message: /** @type {Error} */ (error).message,
+        status: /** @type {any} */ (error).status,
+      });
+      this.requestUpdate();
     }
   }
 

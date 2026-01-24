@@ -417,7 +417,7 @@
       voiceBadge.textContent = e.detail.transcript ? 'processing' : 'idle';
       if (e.detail.transcript) {
         voiceStatusEl.className = 'status-badge loading';
-        voiceStatusEl.textContent = 'Procesando transcripcion...';
+        voiceStatusEl.textContent = 'Enviando a IA...';
         transcriptOutput.textContent = e.detail.transcript;
         transcriptOutput.className = 'transcript-text';
       } else {
@@ -427,6 +427,13 @@
         transcriptOutput.className = 'transcript-text';
       }
       console.log('Grabacion finalizada:', e.detail);
+    });
+
+    component.addEventListener('fillout-ai-response', (e) => {
+      voiceStatusEl.className = 'status-badge ready';
+      voiceStatusEl.textContent = e.detail.response.message || 'Campos actualizados';
+      voiceBadge.textContent = 'idle';
+      console.log('Respuesta IA:', e.detail.response);
     });
 
     component.addEventListener('fillout-field-updated', (e) => {

@@ -223,6 +223,26 @@ Reactiva la validacion despues de modificar el formulario dinamicamente.
 component.activateValidation();
 ```
 
+### speak(text)
+
+Sintetiza texto a voz usando la API de SpeechSynthesis.
+
+```javascript
+await component.speak('Formulario completado correctamente');
+```
+
+## Ciclo de Funcionamiento
+
+El componente sigue este flujo cuando el usuario interactua por voz:
+
+1. El usuario pulsa el boton del microfono
+2. `VoiceRecognition` captura y transcribe la voz
+3. La transcripcion se envia al endpoint de IA junto con el schema del formulario
+4. La IA responde con los campos a rellenar y un mensaje
+5. `FormFiller` actualiza los campos del formulario
+6. `VoiceSynthesis` lee el mensaje de respuesta (si `voice-enabled`)
+7. Se despachan eventos para cada campo actualizado
+
 ## Eventos
 
 | Evento | Detalle | Descripcion |
