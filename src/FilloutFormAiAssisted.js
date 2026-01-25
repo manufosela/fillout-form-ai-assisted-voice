@@ -46,6 +46,8 @@ import { ValidateForm } from '@manufosela/automatic-form-validation';
  * @fires fillout-validation-error - Cuando hay errores de validacion
  *
  * @csspart container - Contenedor principal
+ * @csspart instructions - Contenedor de instrucciones
+ * @csspart speak-button - Boton de altavoz para leer instrucciones
  * @csspart mic-button - Boton del microfono
  * @csspart status-text - Texto de estado
  */
@@ -74,6 +76,31 @@ export class FilloutFormAiAssisted extends LitElement {
     .status-text {
       font-size: 0.875rem;
     }
+
+    .instructions-container {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .instructions-container.hidden {
+      display: none;
+    }
+
+    .speak-button {
+      cursor: pointer;
+      border: none;
+      background: transparent;
+      padding: 4px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .speak-button:hover {
+      opacity: 0.7;
+    }
   `;
 
   static properties = {
@@ -83,6 +110,7 @@ export class FilloutFormAiAssisted extends LitElement {
     voiceEnabled: { type: Boolean, attribute: 'voice-enabled' },
     _state: { state: true },
     _statusMessage: { state: true },
+    _hasInstructions: { state: true },
   };
 
   constructor() {
@@ -117,6 +145,8 @@ export class FilloutFormAiAssisted extends LitElement {
     this._guidedFlow = null;
     /** @type {boolean} */
     this._guidedActive = false;
+    /** @type {boolean} */
+    this._hasInstructions = false;
   }
 
   connectedCallback() {
@@ -343,6 +373,19 @@ export class FilloutFormAiAssisted extends LitElement {
   render() {
     return html`
       <div class="container" part="container">
+        <div class="instructions-container ${this._hasInstructions ? '' : 'hidden'}" part="instructions">
+          <slot name="instructions" @slotchange=${this._handleInstructionsSlotChange}></slot>
+          <button
+            class="speak-button"
+            part="speak-button"
+            @click=${this._readInstructions}
+            aria-label=${this.lang.startsWith('en') ? 'Read instructions aloud' : 'Leer instrucciones en voz alta'}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="#666" xmlns="http://www.w3.org/2000/svg">
+              <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/>
+            </svg>
+          </button>
+        </div>
         <slot></slot>
         <button
           class="mic-button"
@@ -797,6 +840,41 @@ export class FilloutFormAiAssisted extends LitElement {
   async speak(text) {
     if (this._voiceSynthesis && this.voiceEnabled) {
       await this._voiceSynthesis.speak(text);
+    }
+  }
+
+  /**
+   * Maneja el cambio del slot de instrucciones para mostrar/ocultar el contenedor
+   * @param {Event} e
+   * @private
+   */
+  _handleInstructionsSlotChange(e) {
+    const slot = /** @type {HTMLSlotElement} */ (e.target);
+    const nodes = slot.assignedNodes({ flatten: true });
+    this._hasInstructions = nodes.some(
+      (node) => node.nodeType === Node.ELEMENT_NODE || (node.nodeType === Node.TEXT_NODE && node.textContent?.trim())
+    );
+  }
+
+  /**
+   * Handler interno del boton de altavoz
+   * @private
+   */
+  _readInstructions() {
+    this.readInstructions();
+  }
+
+  /**
+   * Lee el contenido del slot de instrucciones en voz alta
+   * @returns {Promise<void>}
+   */
+  async readInstructions() {
+    const slot = this.shadowRoot?.querySelector('slot[name="instructions"]');
+    if (!slot) return;
+    const nodes = /** @type {HTMLSlotElement} */ (slot).assignedNodes({ flatten: true });
+    const text = nodes.map((n) => n.textContent).join(' ').trim();
+    if (text) {
+      await this.speak(text);
     }
   }
 

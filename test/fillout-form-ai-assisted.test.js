@@ -148,6 +148,90 @@ describe('FilloutFormAiAssisted', () => {
     });
   });
 
+  describe('instructions slot', () => {
+    it('should hide instructions container when no slot content', async () => {
+      const el = await fixture(html`
+        <fillout-form-ai-assisted></fillout-form-ai-assisted>
+      `);
+
+      await el.updateComplete;
+      const container = el.shadowRoot?.querySelector('.instructions-container');
+      expect(container).to.exist;
+      expect(container.classList.contains('hidden')).to.be.true;
+    });
+
+    it('should show instructions container when slot has content', async () => {
+      const el = await fixture(html`
+        <fillout-form-ai-assisted>
+          <div slot="instructions">Diga su nombre y email.</div>
+        </fillout-form-ai-assisted>
+      `);
+
+      await el.updateComplete;
+      await aTimeout(0);
+      await el.updateComplete;
+
+      const container = el.shadowRoot?.querySelector('.instructions-container');
+      expect(container).to.exist;
+      expect(container.classList.contains('hidden')).to.be.false;
+    });
+
+    it('should render speak button inside instructions container', async () => {
+      const el = await fixture(html`
+        <fillout-form-ai-assisted>
+          <div slot="instructions">Instrucciones de prueba.</div>
+        </fillout-form-ai-assisted>
+      `);
+
+      await el.updateComplete;
+
+      const button = el.shadowRoot?.querySelector('.speak-button');
+      expect(button).to.exist;
+    });
+
+    it('should have readInstructions as a public method', async () => {
+      const el = await fixture(html`
+        <fillout-form-ai-assisted>
+          <div slot="instructions">Texto de prueba.</div>
+        </fillout-form-ai-assisted>
+      `);
+
+      expect(el.readInstructions).to.be.a('function');
+    });
+
+    it('should call speak when readInstructions is invoked', async () => {
+      const el = await fixture(html`
+        <fillout-form-ai-assisted voice-enabled>
+          <div slot="instructions">Texto para leer.</div>
+        </fillout-form-ai-assisted>
+      `);
+
+      await el.updateComplete;
+      await aTimeout(0);
+
+      let spokenText = '';
+      el.speak = async (text) => { spokenText = text; };
+
+      await el.readInstructions();
+      expect(spokenText.trim()).to.equal('Texto para leer.');
+    });
+
+    it('should not speak if instructions slot is empty', async () => {
+      const el = await fixture(html`
+        <fillout-form-ai-assisted voice-enabled>
+        </fillout-form-ai-assisted>
+      `);
+
+      await el.updateComplete;
+
+      let spoken = false;
+      el.speak = async () => { spoken = true; };
+
+      await el.readInstructions();
+      expect(spoken).to.be.false;
+    });
+  });
+
   describe('form analysis', () => {
     it('should dispatch fillout-ready event with schema when form is detected', async () => {
       const readyPromise = new Promise((resolve) => {

@@ -152,7 +152,7 @@ describe('FilloutFormAiAssisted - Guided Mode', () => {
       el.requestUpdate();
       await el.updateComplete;
 
-      const svg = el.shadowRoot?.querySelector('svg');
+      const svg = el.shadowRoot?.querySelector('.mic-button svg');
       expect(svg.getAttribute('fill')).to.equal('#1976d2');
     });
 

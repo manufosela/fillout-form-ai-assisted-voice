@@ -283,6 +283,20 @@
       50% { box-shadow: 0 4px 24px rgba(229, 57, 53, 0.6); }
     }
 
+    fillout-form-ai-assisted::part(instructions) {
+      background: #e3f2fd;
+      padding: 0.75rem 1rem;
+      border-radius: 6px;
+      margin-bottom: 1rem;
+      font-size: 0.9rem;
+      color: #1565c0;
+      line-height: 1.4;
+    }
+
+    fillout-form-ai-assisted::part(speak-button) {
+      color: #1976d2;
+    }
+
     fillout-form-ai-assisted::part(mic-button) svg {
       fill: white !important;
     }
@@ -329,6 +343,11 @@
         endpoint="http://localhost:3000/api/ai"
         lang="es"
         voice-enabled>
+
+        <div slot="instructions">
+          Diga su nombre completo, correo electr&oacute;nico, tel&eacute;fono, NIF y pa&iacute;s de residencia.
+          Por ejemplo: &laquo;Me llamo Juan Garc&iacute;a, mi email es juan@garcia.com, mi tel&eacute;fono es 612345678, mi DNI es 12345678A y soy de Espa&ntilde;a&raquo;.
+        </div>
 
         <!-- data-validate="true" activa la validacion -->
         <!-- data-checkrealtime="true" valida al perder el foco -->
