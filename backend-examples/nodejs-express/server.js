@@ -19,6 +19,38 @@ function loadEnv() {
 
 loadEnv();
 
+/**
+ * Valida que la configuracion necesaria este presente
+ * @returns {{ valid: boolean, issues: string[], provider: string }}
+ */
+function validateConfiguration() {
+  const issues = [];
+  const provider = process.env.AI_PROVIDER || 'openai';
+
+  if (!['openai', 'anthropic', 'ollama'].includes(provider)) {
+    issues.push(`AI_PROVIDER desconocido: ${provider}`);
+    return { valid: false, issues, provider };
+  }
+
+  switch (provider) {
+    case 'openai':
+      if (!process.env.OPENAI_API_KEY) {
+        issues.push('OPENAI_API_KEY no configurada');
+      }
+      break;
+    case 'anthropic':
+      if (!process.env.ANTHROPIC_API_KEY) {
+        issues.push('ANTHROPIC_API_KEY no configurada');
+      }
+      break;
+    case 'ollama':
+      // Ollama no requiere API key, solo validamos que la URL sea accesible
+      break;
+  }
+
+  return { valid: issues.length === 0, issues, provider };
+}
+
 const app = express();
 const PORT = process.env.PORT || 3000;
 
@@ -292,25 +324,79 @@ app.post('/api/ai', async (req, res) => {
     res.json(response);
   } catch (error) {
     console.error('Error processing request:', error.message);
+
+    // Detectar errores de autenticacion
+    if (error.message.includes('401') || error.message.toLowerCase().includes('invalid api key')) {
+      return res.status(401).json({
+        error: 'auth_failed',
+        message: 'API key invalida o expirada',
+        suggestion: 'Verifica tu API key en el archivo .env',
+      });
+    }
+
+    // Detectar errores de configuracion
+    if (error.message.includes('not configured')) {
+      return res.status(503).json({
+        error: 'not_configured',
+        message: error.message,
+        suggestion: 'Configura las variables de entorno necesarias en el archivo .env',
+      });
+    }
+
+    // Detectar errores de conexion (Ollama no disponible, etc.)
+    if (error.message.includes('ECONNREFUSED') || error.message.includes('fetch failed')) {
+      return res.status(503).json({
+        error: 'connection_failed',
+        message: 'No se pudo conectar con el servicio de IA',
+        suggestion: 'Verifica que el servicio de IA este en ejecucion',
+      });
+    }
+
+    // Detectar limite de tasa
+    if (error.message.includes('429') || error.message.toLowerCase().includes('rate limit')) {
+      return res.status(429).json({
+        error: 'rate_limited',
+        message: 'Demasiadas solicitudes, intenta de nuevo en unos segundos',
+      });
+    }
+
     res.status(500).json({
-      error: 'Internal server error',
+      error: 'internal_error',
       message: error.message,
     });
   }
 });
 
 /**
- * Health check
+ * Health check mejorado
  */
 app.get('/api/health', (req, res) => {
+  const { valid, issues, provider } = validateConfiguration();
+
   res.json({
-    status: 'ok',
-    provider: process.env.AI_PROVIDER || 'openai',
+    status: valid ? 'healthy' : 'misconfigured',
+    provider,
+    configured: valid,
+    issues,
+    timestamp: new Date().toISOString(),
   });
 });
 
+// Validar configuracion al arrancar
+const configStatus = validateConfiguration();
+if (!configStatus.valid) {
+  console.warn('\n⚠️  ADVERTENCIA: Configuracion incompleta');
+  console.warn('   Problemas detectados:');
+  configStatus.issues.forEach((issue) => {
+    console.warn(`   - ${issue}`);
+  });
+  console.warn('   El servidor arrancara pero /api/ai no funcionara correctamente.\n');
+}
+
 app.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
-  console.log(`AI Provider: ${process.env.AI_PROVIDER || 'openai'}`);
+  console.log(`AI Provider: ${configStatus.provider}`);
+  console.log(`Configuration: ${configStatus.valid ? 'OK' : 'INCOMPLETE'}`);
   console.log(`Endpoint: POST http://localhost:${PORT}/api/ai`);
+  console.log(`Health check: GET http://localhost:${PORT}/api/health`);
 });

@@ -1,12 +1,20 @@
-import { expect, fixture, html } from '@open-wc/testing';
+import { expect, fixture, html, aTimeout } from '@open-wc/testing';
 import '../src/FilloutFormAiAssisted.js';
 
 describe('FilloutFormAiAssisted - Guided Mode', () => {
   let MockRecognition;
   let originalSpeechRecognition;
+  let originalFetch;
+
+  /** Mock healthy backend response */
+  const mockHealthyBackend = () => ({
+    ok: true,
+    json: async () => ({ status: 'healthy', provider: 'openai', configured: true, issues: [] }),
+  });
 
   beforeEach(() => {
     originalSpeechRecognition = window.SpeechRecognition;
+    originalFetch = window.fetch;
     MockRecognition = class {
       constructor() {
         this.lang = '';
@@ -21,15 +29,18 @@ describe('FilloutFormAiAssisted - Guided Mode', () => {
       abort() {}
     };
     window.SpeechRecognition = /** @type {any} */ (MockRecognition);
+    window.fetch = async () => mockHealthyBackend();
   });
 
   afterEach(() => {
     window.SpeechRecognition = originalSpeechRecognition;
+    window.fetch = originalFetch;
   });
 
   async function waitForInit() {
     await new Promise((resolve) => requestAnimationFrame(resolve));
     await new Promise((resolve) => requestAnimationFrame(resolve));
+    await aTimeout(50);
   }
 
   describe('mode property', () => {
@@ -59,7 +70,7 @@ describe('FilloutFormAiAssisted - Guided Mode', () => {
   describe('guided flow start', () => {
     it('should dispatch fillout-guided-ask on first mic click in guided mode', async () => {
       const el = await fixture(html`
-        <fillout-form-ai-assisted mode="guided" endpoint="http://localhost/api">
+        <fillout-form-ai-assisted mode="guided" endpoint="http://localhost:3000/api/ai">
           <form>
             <input type="text" name="nombre" data-description="Nombre completo" required />
             <input type="email" name="email" data-description="Correo electronico" />
@@ -68,6 +79,7 @@ describe('FilloutFormAiAssisted - Guided Mode', () => {
       `);
 
       await waitForInit();
+      await el.updateComplete;
 
       let askEvent = null;
       el.addEventListener('fillout-guided-ask', (e) => {
@@ -78,7 +90,7 @@ describe('FilloutFormAiAssisted - Guided Mode', () => {
       button.click();
 
       // Wait for the async flow
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await aTimeout(50);
 
       expect(askEvent).to.not.be.null;
       expect(askEvent.detail.fieldName).to.equal('nombre');
@@ -89,7 +101,7 @@ describe('FilloutFormAiAssisted - Guided Mode', () => {
 
     it('should set state to asking when starting guided flow', async () => {
       const el = await fixture(html`
-        <fillout-form-ai-assisted mode="guided" endpoint="http://localhost/api">
+        <fillout-form-ai-assisted mode="guided" endpoint="http://localhost:3000/api/ai">
           <form>
             <input type="text" name="nombre" data-description="Nombre" />
           </form>
@@ -97,11 +109,12 @@ describe('FilloutFormAiAssisted - Guided Mode', () => {
       `);
 
       await waitForInit();
+      await el.updateComplete;
 
       const button = el.shadowRoot?.querySelector('.mic-button');
       button.click();
 
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await aTimeout(50);
 
       // After TTS (which does nothing in test), should try to start listening
       // The state depends on timing but the guided flow should be active
@@ -110,7 +123,7 @@ describe('FilloutFormAiAssisted - Guided Mode', () => {
 
     it('should dispatch fillout-guided-complete when all fields are filled', async () => {
       const el = await fixture(html`
-        <fillout-form-ai-assisted mode="guided" endpoint="http://localhost/api">
+        <fillout-form-ai-assisted mode="guided" endpoint="http://localhost:3000/api/ai">
           <form>
             <input type="text" name="nombre" data-description="Nombre" value="Juan" />
             <input type="email" name="email" data-description="Email" value="j@t.com" />
@@ -119,6 +132,7 @@ describe('FilloutFormAiAssisted - Guided Mode', () => {
       `);
 
       await waitForInit();
+      await el.updateComplete;
 
       let completeEvent = null;
       el.addEventListener('fillout-guided-complete', (e) => {
@@ -128,7 +142,7 @@ describe('FilloutFormAiAssisted - Guided Mode', () => {
       const button = el.shadowRoot?.querySelector('.mic-button');
       button.click();
 
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await aTimeout(50);
 
       expect(completeEvent).to.not.be.null;
       expect(completeEvent.detail.filledFields).to.have.property('nombre', 'Juan');
@@ -139,7 +153,7 @@ describe('FilloutFormAiAssisted - Guided Mode', () => {
   describe('asking state', () => {
     it('should render asking color for mic button', async () => {
       const el = await fixture(html`
-        <fillout-form-ai-assisted mode="guided" endpoint="http://localhost/api">
+        <fillout-form-ai-assisted mode="guided" endpoint="http://localhost:3000/api/ai">
           <form>
             <input type="text" name="nombre" data-description="Nombre" />
           </form>
@@ -147,6 +161,7 @@ describe('FilloutFormAiAssisted - Guided Mode', () => {
       `);
 
       await waitForInit();
+      await el.updateComplete;
 
       el._state = 'asking';
       el.requestUpdate();
@@ -158,7 +173,7 @@ describe('FilloutFormAiAssisted - Guided Mode', () => {
 
     it('should have correct aria-label in asking state', async () => {
       const el = await fixture(html`
-        <fillout-form-ai-assisted mode="guided" lang="es" endpoint="http://localhost/api">
+        <fillout-form-ai-assisted mode="guided" lang="es" endpoint="http://localhost:3000/api/ai">
           <form>
             <input type="text" name="nombre" data-description="Nombre" />
           </form>
@@ -166,6 +181,7 @@ describe('FilloutFormAiAssisted - Guided Mode', () => {
       `);
 
       await waitForInit();
+      await el.updateComplete;
 
       el._state = 'asking';
       el.requestUpdate();
@@ -179,7 +195,7 @@ describe('FilloutFormAiAssisted - Guided Mode', () => {
   describe('free mode unchanged', () => {
     it('should not activate guided flow in free mode', async () => {
       const el = await fixture(html`
-        <fillout-form-ai-assisted mode="free" endpoint="http://localhost/api">
+        <fillout-form-ai-assisted mode="free" endpoint="http://localhost:3000/api/ai">
           <form>
             <input type="text" name="nombre" data-description="Nombre" />
           </form>
@@ -187,6 +203,7 @@ describe('FilloutFormAiAssisted - Guided Mode', () => {
       `);
 
       await waitForInit();
+      await el.updateComplete;
 
       const button = el.shadowRoot?.querySelector('.mic-button');
       button.click();

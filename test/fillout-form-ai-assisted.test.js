@@ -1,4 +1,4 @@
-import { expect, fixture, html, aTimeout } from '@open-wc/testing';
+import { expect, fixture, html, aTimeout, waitUntil } from '@open-wc/testing';
 import '../src/FilloutFormAiAssisted.js';
 
 describe('FilloutFormAiAssisted', () => {
@@ -29,13 +29,26 @@ describe('FilloutFormAiAssisted', () => {
       expect(el.lang).to.equal('en');
     });
 
-    it('should render mic button', async () => {
+    it('should render mic button when backend is available', async () => {
+      const originalFetch = window.fetch;
+      window.fetch = async () => ({
+        ok: true,
+        json: async () => ({ status: 'healthy', provider: 'openai', configured: true, issues: [] }),
+      });
+
       const el = await fixture(html`
-        <fillout-form-ai-assisted></fillout-form-ai-assisted>
+        <fillout-form-ai-assisted endpoint="http://localhost:3000/api/ai"></fillout-form-ai-assisted>
       `);
+
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      await aTimeout(50);
+      await el.updateComplete;
 
       const button = el.shadowRoot?.querySelector('.mic-button');
       expect(button).to.exist;
+
+      window.fetch = originalFetch;
     });
 
     it('should slot form content', async () => {
@@ -59,10 +72,18 @@ describe('FilloutFormAiAssisted', () => {
     let MockRecognition;
     let originalSpeechRecognition;
     let originalWebkitSpeechRecognition;
+    let originalFetch;
+
+    /** Mock healthy backend response */
+    const mockHealthyBackend = () => ({
+      ok: true,
+      json: async () => ({ status: 'healthy', provider: 'openai', configured: true, issues: [] }),
+    });
 
     beforeEach(() => {
       originalSpeechRecognition = window.SpeechRecognition;
       originalWebkitSpeechRecognition = /** @type {any} */ (window).webkitSpeechRecognition;
+      originalFetch = window.fetch;
       MockRecognition = class {
         constructor() {
           this.lang = '';
@@ -78,10 +99,12 @@ describe('FilloutFormAiAssisted', () => {
         abort() {}
       };
       window.SpeechRecognition = /** @type {any} */ (MockRecognition);
+      window.fetch = async () => mockHealthyBackend();
     });
 
     afterEach(() => {
       window.SpeechRecognition = originalSpeechRecognition;
+      window.fetch = originalFetch;
       if (originalWebkitSpeechRecognition) {
         /** @type {any} */ (window).webkitSpeechRecognition = originalWebkitSpeechRecognition;
       }
@@ -91,14 +114,16 @@ describe('FilloutFormAiAssisted', () => {
     async function waitForInit() {
       await new Promise((resolve) => requestAnimationFrame(resolve));
       await new Promise((resolve) => requestAnimationFrame(resolve));
+      await aTimeout(50);
     }
 
     it('should dispatch fillout-voice-start event on button click', async () => {
       const el = await fixture(html`
-        <fillout-form-ai-assisted></fillout-form-ai-assisted>
+        <fillout-form-ai-assisted endpoint="http://localhost:3000/api/ai"></fillout-form-ai-assisted>
       `);
 
       await waitForInit();
+      await el.updateComplete;
 
       let eventFired = false;
       el.addEventListener('fillout-voice-start', () => {
@@ -116,10 +141,11 @@ describe('FilloutFormAiAssisted', () => {
       delete /** @type {any} */ (window).webkitSpeechRecognition;
 
       const el = await fixture(html`
-        <fillout-form-ai-assisted></fillout-form-ai-assisted>
+        <fillout-form-ai-assisted endpoint="http://localhost:3000/api/ai"></fillout-form-ai-assisted>
       `);
 
       await waitForInit();
+      await el.updateComplete;
 
       let errorEvent = null;
       el.addEventListener('fillout-error', (e) => {
@@ -136,10 +162,11 @@ describe('FilloutFormAiAssisted', () => {
 
     it('should change state to listening when recording starts', async () => {
       const el = await fixture(html`
-        <fillout-form-ai-assisted></fillout-form-ai-assisted>
+        <fillout-form-ai-assisted endpoint="http://localhost:3000/api/ai"></fillout-form-ai-assisted>
       `);
 
       await waitForInit();
+      await el.updateComplete;
 
       const button = el.shadowRoot?.querySelector('.mic-button');
       button.click();
@@ -354,6 +381,148 @@ describe('FilloutFormAiAssisted', () => {
       const schema = el.getFormSchema();
       expect(schema.fields[0].options).to.have.length(2);
       expect(schema.fields[0].options[0].value).to.equal('ES');
+    });
+  });
+
+  describe('backend resilience', () => {
+    /** Espera dos frames para que requestAnimationFrame se complete */
+    async function waitForInit() {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+
+    it('should have _backendStatus property initialized to checking', async () => {
+      const el = await fixture(html`
+        <fillout-form-ai-assisted></fillout-form-ai-assisted>
+      `);
+
+      expect(el._backendStatus).to.be.oneOf(['checking', 'unavailable']);
+    });
+
+    it('should set _backendStatus to unavailable when no endpoint is configured', async () => {
+      const el = await fixture(html`
+        <fillout-form-ai-assisted></fillout-form-ai-assisted>
+      `);
+
+      await waitForInit();
+      await el.updateComplete;
+
+      expect(el._backendStatus).to.equal('unavailable');
+    });
+
+    it('should hide mic button when backend is unavailable', async () => {
+      const el = await fixture(html`
+        <fillout-form-ai-assisted></fillout-form-ai-assisted>
+      `);
+
+      await waitForInit();
+      await el.updateComplete;
+
+      const micButton = el.shadowRoot?.querySelector('.mic-button');
+      expect(micButton).to.be.null;
+    });
+
+    it('should show warning message when backend is unavailable', async () => {
+      const el = await fixture(html`
+        <fillout-form-ai-assisted></fillout-form-ai-assisted>
+      `);
+
+      await waitForInit();
+      await el.updateComplete;
+
+      const warning = el.shadowRoot?.querySelector('.backend-warning');
+      expect(warning).to.exist;
+      expect(warning.textContent).to.include('Servidor de voz no disponible');
+    });
+
+    it('should show English warning message when lang is en', async () => {
+      const el = await fixture(html`
+        <fillout-form-ai-assisted lang="en"></fillout-form-ai-assisted>
+      `);
+
+      await waitForInit();
+      await el.updateComplete;
+
+      const warning = el.shadowRoot?.querySelector('.backend-warning');
+      expect(warning).to.exist;
+      expect(warning.textContent).to.include('Voice server unavailable');
+    });
+
+    it('should set _backendStatus to unavailable when endpoint health check fails', async () => {
+      // Mock fetch para simular un error de conexion
+      const originalFetch = window.fetch;
+      window.fetch = async () => {
+        throw new Error('Connection refused');
+      };
+
+      const el = await fixture(html`
+        <fillout-form-ai-assisted endpoint="http://localhost:9999/api/ai"></fillout-form-ai-assisted>
+      `);
+
+      await waitForInit();
+      await aTimeout(100);
+      await el.updateComplete;
+
+      expect(el._backendStatus).to.equal('unavailable');
+
+      window.fetch = originalFetch;
+    });
+
+    it('should set _backendStatus to misconfigured when health check returns misconfigured', async () => {
+      const originalFetch = window.fetch;
+      window.fetch = async () => ({
+        ok: true,
+        json: async () => ({
+          status: 'misconfigured',
+          provider: 'openai',
+          configured: false,
+          issues: ['OPENAI_API_KEY no configurada'],
+        }),
+      });
+
+      const el = await fixture(html`
+        <fillout-form-ai-assisted endpoint="http://localhost:3000/api/ai"></fillout-form-ai-assisted>
+      `);
+
+      await waitForInit();
+      await aTimeout(100);
+      await el.updateComplete;
+
+      expect(el._backendStatus).to.equal('misconfigured');
+      expect(el._statusMessage).to.include('OPENAI_API_KEY');
+
+      window.fetch = originalFetch;
+    });
+
+    it('should show mic button when backend is available', async () => {
+      const originalFetch = window.fetch;
+      window.fetch = async () => ({
+        ok: true,
+        json: async () => ({
+          status: 'healthy',
+          provider: 'openai',
+          configured: true,
+          issues: [],
+        }),
+      });
+
+      const el = await fixture(html`
+        <fillout-form-ai-assisted endpoint="http://localhost:3000/api/ai"></fillout-form-ai-assisted>
+      `);
+
+      await waitForInit();
+      await aTimeout(100);
+      await el.updateComplete;
+
+      expect(el._backendStatus).to.equal('available');
+
+      const micButton = el.shadowRoot?.querySelector('.mic-button');
+      expect(micButton).to.exist;
+
+      const warning = el.shadowRoot?.querySelector('.backend-warning');
+      expect(warning).to.be.null;
+
+      window.fetch = originalFetch;
     });
   });
 });

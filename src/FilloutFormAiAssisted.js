@@ -12,6 +12,10 @@ import { ValidateForm } from '@manufosela/automatic-form-validation';
  */
 
 /**
+ * @typedef {'checking' | 'available' | 'unavailable' | 'misconfigured'} BackendStatus
+ */
+
+/**
  * @typedef {import('./core/FormAnalyzer.js').FormSchema} FormSchema
  * @typedef {import('./core/FormAnalyzer.js').FormField} FormField
  */
@@ -50,6 +54,7 @@ import { ValidateForm } from '@manufosela/automatic-form-validation';
  * @csspart speak-button - Boton de altavoz para leer instrucciones
  * @csspart mic-button - Boton del microfono
  * @csspart status-text - Texto de estado
+ * @csspart backend-warning - Mensaje de advertencia cuando el backend no esta disponible
  */
 export class FilloutFormAiAssisted extends LitElement {
   static styles = css`
@@ -101,6 +106,15 @@ export class FilloutFormAiAssisted extends LitElement {
     .speak-button:hover {
       opacity: 0.7;
     }
+
+    .backend-warning {
+      background: #fff3e0;
+      color: #e65100;
+      padding: 0.5rem 0.75rem;
+      border-radius: 4px;
+      font-size: 0.875rem;
+      margin-bottom: 0.5rem;
+    }
   `;
 
   static properties = {
@@ -111,6 +125,7 @@ export class FilloutFormAiAssisted extends LitElement {
     _state: { state: true },
     _statusMessage: { state: true },
     _hasInstructions: { state: true },
+    _backendStatus: { state: true },
   };
 
   constructor() {
@@ -147,6 +162,8 @@ export class FilloutFormAiAssisted extends LitElement {
     this._guidedActive = false;
     /** @type {boolean} */
     this._hasInstructions = false;
+    /** @type {BackendStatus} */
+    this._backendStatus = 'checking';
   }
 
   connectedCallback() {
@@ -154,7 +171,11 @@ export class FilloutFormAiAssisted extends LitElement {
     // Esperar al siguiente frame para que el slot este disponible
     requestAnimationFrame(() => {
       this._initFormAnalyzer();
-      this._initVoice();
+      this._checkBackendHealth().then(() => {
+        if (this._backendStatus === 'available') {
+          this._initVoice();
+        }
+      });
     });
   }
 
@@ -270,6 +291,63 @@ export class FilloutFormAiAssisted extends LitElement {
   }
 
   /**
+   * Verifica la disponibilidad del backend
+   * @returns {Promise<void>}
+   * @private
+   */
+  async _checkBackendHealth() {
+    if (!this.endpoint) {
+      this._backendStatus = 'unavailable';
+      this.requestUpdate();
+      return;
+    }
+
+    try {
+      const healthUrl = this.endpoint.replace(/\/api\/ai\/?$/, '/api/health');
+      const response = await fetch(healthUrl, {
+        method: 'GET',
+        signal: AbortSignal.timeout(5000),
+      });
+
+      if (!response.ok) {
+        this._backendStatus = 'unavailable';
+        this.requestUpdate();
+        return;
+      }
+
+      const data = await response.json();
+      this._backendStatus = data.status === 'healthy' ? 'available' : 'misconfigured';
+
+      if (this._backendStatus === 'misconfigured' && data.issues?.length) {
+        this._statusMessage = data.issues.join(', ');
+      }
+    } catch (error) {
+      this._backendStatus = 'unavailable';
+    }
+
+    this.requestUpdate();
+  }
+
+  /**
+   * Obtiene el mensaje de advertencia segun el estado del backend
+   * @returns {string}
+   * @private
+   */
+  _getBackendWarningMessage() {
+    if (this._backendStatus === 'unavailable') {
+      return this.lang.startsWith('en')
+        ? 'Voice server unavailable'
+        : 'Servidor de voz no disponible';
+    }
+    if (this._backendStatus === 'misconfigured') {
+      return this.lang.startsWith('en')
+        ? 'Voice server misconfigured'
+        : 'Servidor de voz mal configurado';
+    }
+    return '';
+  }
+
+  /**
    * Callback cuando el formulario se envia correctamente (pasa validacion)
    * @param {Event} e
    * @private
@@ -371,6 +449,9 @@ export class FilloutFormAiAssisted extends LitElement {
   }
 
   render() {
+    const showMic = this._backendStatus === 'available';
+    const showWarning = this._backendStatus === 'unavailable' || this._backendStatus === 'misconfigured';
+
     return html`
       <div class="container" part="container">
         <div class="instructions-container ${this._hasInstructions ? '' : 'hidden'}" part="instructions">
@@ -387,17 +468,24 @@ export class FilloutFormAiAssisted extends LitElement {
           </button>
         </div>
         <slot></slot>
-        <button
-          class="mic-button"
-          part="mic-button mic-button--${this._state}"
-          @click=${this._toggleListening}
-          ?disabled=${this._state === 'processing'}
-          aria-label=${this._getButtonLabel()}
-        >
-          <slot name="mic-icon">
-            ${this._renderDefaultMicIcon()}
-          </slot>
-        </button>
+        ${showWarning ? html`
+          <div class="backend-warning" part="backend-warning">
+            ${this._getBackendWarningMessage()}
+          </div>
+        ` : ''}
+        ${showMic ? html`
+          <button
+            class="mic-button"
+            part="mic-button mic-button--${this._state}"
+            @click=${this._toggleListening}
+            ?disabled=${this._state === 'processing'}
+            aria-label=${this._getButtonLabel()}
+          >
+            <slot name="mic-icon">
+              ${this._renderDefaultMicIcon()}
+            </slot>
+          </button>
+        ` : ''}
         ${this._statusMessage
           ? html`<span class="status-text" part="status-text">${this._statusMessage}</span>`
           : ''}

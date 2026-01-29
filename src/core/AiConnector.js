@@ -25,6 +25,15 @@
  */
 
 /**
+ * @typedef {Object} HealthCheckResponse
+ * @property {'healthy' | 'misconfigured'} status - Estado del backend
+ * @property {string} provider - Proveedor de IA configurado
+ * @property {boolean} configured - Si esta correctamente configurado
+ * @property {string[]} issues - Lista de problemas detectados
+ * @property {string} timestamp - Timestamp del check
+ */
+
+/**
  * Cliente HTTP para comunicacion con el endpoint de IA
  */
 export class AiConnector {
@@ -170,6 +179,58 @@ export class AiConnector {
    */
   setLang(lang) {
     this.lang = lang;
+  }
+
+  /**
+   * Verifica la disponibilidad y configuracion del backend
+   * @param {number} [timeout=5000] - Timeout en ms
+   * @returns {Promise<HealthCheckResponse>}
+   */
+  async checkHealth(timeout = 5000) {
+    if (!this.endpoint) {
+      throw new AiConnectorError('No endpoint configured', 0, '');
+    }
+
+    // Construir URL del health check
+    const healthUrl = this.endpoint.replace(/\/api\/ai\/?$/, '/api/health');
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeout);
+
+    try {
+      const response = await fetch(healthUrl, {
+        method: 'GET',
+        signal: controller.signal,
+      });
+
+      clearTimeout(timeoutId);
+
+      if (!response.ok) {
+        throw new AiConnectorError(
+          `Health check failed: HTTP ${response.status}`,
+          response.status,
+          ''
+        );
+      }
+
+      return /** @type {HealthCheckResponse} */ (await response.json());
+    } catch (error) {
+      clearTimeout(timeoutId);
+
+      if (error instanceof AiConnectorError) {
+        throw error;
+      }
+
+      if (/** @type {Error} */ (error).name === 'AbortError') {
+        throw new AiConnectorError('Health check timeout', 408, '');
+      }
+
+      throw new AiConnectorError(
+        /** @type {Error} */ (error).message || 'Health check failed',
+        0,
+        ''
+      );
+    }
   }
 }
 
